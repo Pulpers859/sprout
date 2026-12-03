@@ -40,7 +40,7 @@ struct HolidayPeopleOrderSheet: View {
                         people.move(fromOffsets: source, toOffset: destination)
                     }
                 } footer: {
-                    Text("Drag to set the order people appear in. \u{201C}My order\u{201D} always shows the list this way, whichever other sort you pick later.")
+                    Text("Drag to set the order people appear in. \u{201C}My order\u{201D} always shows the list this way.")
                 }
 
                 Section {
@@ -82,5 +82,7 @@ struct HolidayPeopleOrderSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        // A swipe down would otherwise throw away a rearranged list silently.
+        .interactiveDismissDisabled(hasLoaded && people.map(\.id) != store.holidayRecipients.map(\.id))
     }
 }

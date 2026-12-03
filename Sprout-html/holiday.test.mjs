@@ -512,22 +512,29 @@ test('the order carries into the next season', () => {
 
 test('each sort falls back to your own order on a tie, as on iOS', () => {
   let s = season({
-    recipients: [person('zed', { name: 'zed' }), person('amy', { name: 'Amy', createdAt: '2026-11-02T12:00:00Z' }), person('bea', { name: 'Bea', createdAt: '2026-11-03T12:00:00Z' })],
+    recipients: [
+      person('amy', { name: 'Amy', createdAt: '2026-11-01T12:00:00Z' }),
+      person('bea', { name: 'Bea', createdAt: '2026-11-02T12:00:00Z' }),
+      person('cal', { name: 'Cal', createdAt: '2026-11-03T12:00:00Z' }),
+      person('zed', { name: 'Zed', createdAt: '2026-11-04T12:00:00Z' }),
+    ],
+    // Two ties on spend (30 and 10) and two on what's left to wrap (1 and 0),
+    // each broken by the hand order — Zed before Amy, Bea before Cal.
     purchases: [
       gift('train', { recipientID: 'zed', amount: 3000 }),
       gift('kite', { recipientID: 'amy', amount: 3000 }),
-      gift('ball', { recipientID: 'amy', amount: 500 }),
       gift('hat', { recipientID: 'bea', amount: 1000, isWrapped: true }),
+      gift('mitts', { recipientID: 'cal', amount: 1000, isWrapped: true }),
     ],
   });
-  s = normalizeSeason(reorderRecipients(s, ['bea', 'zed', 'amy']));
+  s = normalizeSeason(reorderRecipients(s, ['bea', 'zed', 'amy', 'cal']));
   const names = mode => sortedRecipients(s, mode).map(p => p.name);
-  assert.deepEqual(names('myOrder'), ['Bea', 'zed', 'Amy']);
-  assert.deepEqual(names('name'), ['Amy', 'Bea', 'zed']);
-  assert.deepEqual(names('mostSpent'), ['Amy', 'zed', 'Bea']);
-  assert.deepEqual(names('toWrap'), ['Amy', 'zed', 'Bea']);
+  assert.deepEqual(names('myOrder'), ['Bea', 'Zed', 'Amy', 'Cal']);
+  assert.deepEqual(names('name'), ['Amy', 'Bea', 'Cal', 'Zed']);
+  assert.deepEqual(names('mostSpent'), ['Zed', 'Amy', 'Bea', 'Cal']);
+  assert.deepEqual(names('toWrap'), ['Zed', 'Amy', 'Bea', 'Cal']);
   // An unknown mode is your own order, not an error.
-  assert.deepEqual(names('bogus'), ['Bea', 'zed', 'Amy']);
+  assert.deepEqual(names('bogus'), ['Bea', 'Zed', 'Amy', 'Cal']);
   assert.deepEqual(idsByName(s, ['zed', 'bea', 'amy']), ['amy', 'bea', 'zed']);
 });
 

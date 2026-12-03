@@ -13,6 +13,9 @@ struct ContentView: View {
     @State private var editingTransaction: TransactionEntry?
     @State private var shouldRestoreMonthResetPrompt = false
     @State private var successToastMessage: String?
+    /// Shared with the Holiday tab's sort menu. A saved hand order switches the
+    /// list back to it, or the order just arranged would be hidden by a sort.
+    @AppStorage("holidayPeopleSort") private var holidayPeopleSort: HolidayPeopleSort = .myOrder
     @State private var successToastToken = UUID()
     /// Driven by a path so switching tabs can clear it. Without that, a
     /// quick-add Shortcut that moves the app to Grocery left the user on a
@@ -408,6 +411,7 @@ struct ContentView: View {
         case .reorderPeople:
             HolidayPeopleOrderSheet { ids in
                 if store.reorderHolidayRecipients(ids) {
+                    holidayPeopleSort = .myOrder
                     HapticFeedback.light()
                     showSuccessToast("Order saved")
                 }

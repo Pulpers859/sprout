@@ -349,6 +349,8 @@
   }
   .wrap-check.on { color: var(--accent-dark); }
   .wrap-check.placeholder { visibility: hidden; }
+  /* Dividers start at the text, past the tick and the avatar. */
+  .row + .row:has(.wrap-check)::before { left: 92px; }
   .wrap-check.pop svg { animation: wrap-pop .3s cubic-bezier(.3,1.4,.6,1); }
   @keyframes wrap-pop { from { transform: scale(.55); } to { transform: scale(1); } }
   .wrap-status { color: var(--text3); }
@@ -396,6 +398,7 @@
     .row-main:has(.wrap-check) { gap: 8px; }
     .row-main:has(.wrap-check) .avatar { width: 34px; height: 34px; font-size: 17px; }
     .row:has(.wrap-check) .row-more { width: 32px; }
+    .row + .row:has(.wrap-check)::before { left: 78px; }
   }
 
   .mini-track { display: block; height: 4px; border-radius: 99px; background: var(--track); margin-top: 7px; overflow: hidden; }
@@ -1343,11 +1346,10 @@
     try { localStorage.setItem(PEOPLE_SORT_KEY, state.holidayPeopleSort); } catch {}
   }
 
-  /** Arranging by hand only means something in your own order, so the list
-   * comes back to it rather than staying on a sort that would hide the result. */
+  /** Lists your own order whatever the current sort; the list switches to it
+   * only once a new order is saved, so Cancel leaves the sort alone. */
   function openHolidayReorder() {
     if (!canEdit()) return;
-    setPeopleSort("myOrder");
     state.holidayReorder = Holiday.recipientsInDisplayOrder(season()).map(person => person.id);
     render();
   }
@@ -1355,7 +1357,9 @@
     const ids = state.holidayReorder;
     state.holidayReorder = null;
     const next = canEdit() && ids ? Holiday.reorderRecipients(season(), ids) : null;
-    if (next) commitSeason(next);
+    // A saved hand order switches the list back to it, or the order just
+    // arranged would be hidden by a sort.
+    if (next) { commitSeason(next); setPeopleSort("myOrder"); }
     render();
     if (next) showToast("Order saved");
   }
@@ -2080,6 +2084,9 @@
     const selStart = document.activeElement?.selectionStart;
     const selEnd = document.activeElement?.selectionEnd;
     const scrollTop = document.querySelector('.content')?.scrollTop || 0;
+    // A dialog that stays open across a render keeps its own scroll, or the
+    // Edit order sheet jumped back to the top after every drag.
+    const modalScroll = document.querySelector('.modal')?.scrollTop || 0;
 
     // A form that has just appeared has to be in view: "Edit" on a row far down
     // the list opened it near the top of the page, off screen.
@@ -2104,6 +2111,8 @@
     if (overlay && !overlay.contains(document.activeElement)) overlay.querySelector("button,input,select")?.focus();
     const content = document.querySelector('.content');
     if (content) content.scrollTop = scrollTop;
+    const modal = document.querySelector('.modal');
+    if (modal && modalScroll) modal.scrollTop = modalScroll;
     const form = document.querySelector('.form-card');
     if (form && !hadForm) form.scrollIntoView({ block: "nearest" });
   }
@@ -2606,7 +2615,7 @@
       <div class="reorder-list" id="holidayReorderList">${rows}</div>
       <div class="reorder-foot">
         <div class="settings-help">Drag to set the order people appear in. “My order” always shows the list this way.</div>
-        <button class="btn btn-small" id="holidayReorderAZ">${icon("sortAZ", 16)} A to Z</button>
+        <button class="btn btn-small" id="holidayReorderAZ">${icon("sortAZ", 16)} Sort A to Z</button>
       </div>
     </div></div>`;
   }
@@ -2671,18 +2680,26 @@
           }
           follow();
         };
+        let ended = false;
         const onEnd = () => {
+          if (ended) return;
+          ended = true;
           handle.removeEventListener("pointermove", onMove);
           handle.removeEventListener("pointerup", onEnd);
           handle.removeEventListener("pointercancel", onEnd);
+          handle.removeEventListener("lostpointercapture", onEnd);
           row.classList.remove("dragging");
           row.style.transform = "";
+          const id = handle.dataset.reorderhandle;
           state.holidayReorder = [...list.querySelectorAll("[data-reorderid]")].map(el => el.dataset.reorderid);
           render();
+          // Back on the row just moved, without scrolling the sheet to it.
+          document.getElementById(`reorderHandle-${id}`)?.focus({ preventScroll: true });
         };
         handle.addEventListener("pointermove", onMove);
         handle.addEventListener("pointerup", onEnd);
         handle.addEventListener("pointercancel", onEnd);
+        handle.addEventListener("lostpointercapture", onEnd);
       });
     });
   }
@@ -3423,7 +3440,7 @@
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape") return;
     closeMenus(null);
-    const cancel = document.getElementById("actionCancel") || document.getElementById("importCancel") || document.getElementById("resetCancel") || document.getElementById("deleteCancel") || document.getElementById("settingsClose");
+    const cancel = document.getElementById("actionCancel") || document.getElementById("importCancel") || document.getElementById("resetCancel") || document.getElementById("deleteCancel") || document.getElementById("holidayReorderCancel") || document.getElementById("holidayDeleteCancel") || document.getElementById("holidaySeasonsClose") || document.getElementById("settingsClose");
     if (state.emojiPickerForIndex !== null) { state.emojiPickerForIndex = null; render(); }
     else cancel?.click();
   });

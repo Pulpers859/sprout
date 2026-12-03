@@ -116,7 +116,9 @@ struct GiftPurchaseRowView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(purchase.isWrapped ? "Wrapped" : "Not wrapped")
+            // VoiceOver reaches it through the row's "Mark as wrapped" action
+            // instead, so double-tapping the row still opens its options.
+            .accessibilityHidden(true)
         }
     }
 

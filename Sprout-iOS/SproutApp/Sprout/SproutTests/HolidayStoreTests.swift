@@ -1577,26 +1577,28 @@ struct HolidayStoreTests {
 
     @Test func eachSortFallsBackToYourOwnOrderOnATie() throws {
         let store = makeStore()
-        let zed = addPerson(store, "zed")
         let amy = addPerson(store, "Amy")
         let bea = addPerson(store, "Bea")
-        store.reorderHolidayRecipients([bea.id, zed.id, amy.id])
+        let cal = addPerson(store, "Cal")
+        let zed = addPerson(store, "Zed")
+        store.reorderHolidayRecipients([bea.id, zed.id, amy.id, cal.id])
 
+        // Two ties on spend (30 and 10) and two on what's left to wrap (1 and 0),
+        // each broken by the hand order — Zed before Amy, Bea before Cal.
         addGift(store, "Train", 30, for: zed.id)
         addGift(store, "Kite", 30, for: amy.id)
-        addGift(store, "Ball", 5, for: amy.id)
         addGift(store, "Hat", 10, for: bea.id)
+        addGift(store, "Mitts", 10, for: cal.id)
         store.setHolidayPurchaseWrapped(try gift(store, named: "Hat"), true)
+        store.setHolidayPurchaseWrapped(try gift(store, named: "Mitts"), true)
 
-        #expect(store.holidayRecipients(sortedBy: .myOrder).map(\.name) == ["Bea", "zed", "Amy"])
-        // Case-insensitive, as a person reads it.
-        #expect(store.holidayRecipients(sortedBy: .name).map(\.name) == ["Amy", "Bea", "zed"])
-        #expect(store.holidayRecipients(sortedBy: .mostSpent).map(\.name) == ["Amy", "zed", "Bea"])
-        // Amy has two to wrap, zed one, Bea none.
-        #expect(store.holidayRecipients(sortedBy: .toWrap).map(\.name) == ["Amy", "zed", "Bea"])
+        #expect(store.holidayRecipients(sortedBy: .myOrder).map(\.name) == ["Bea", "Zed", "Amy", "Cal"])
+        #expect(store.holidayRecipients(sortedBy: .name).map(\.name) == ["Amy", "Bea", "Cal", "Zed"])
+        #expect(store.holidayRecipients(sortedBy: .mostSpent).map(\.name) == ["Zed", "Amy", "Bea", "Cal"])
+        #expect(store.holidayRecipients(sortedBy: .toWrap).map(\.name) == ["Zed", "Amy", "Bea", "Cal"])
 
         // Sorting is a view; the stored order is untouched.
-        #expect(store.holidayRecipients.map(\.name) == ["Bea", "zed", "Amy"])
+        #expect(store.holidayRecipients.map(\.name) == ["Bea", "Zed", "Amy", "Cal"])
     }
 
     @Test func aDamagedPositionIsIgnoredRatherThanTrusted() throws {

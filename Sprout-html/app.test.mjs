@@ -882,12 +882,16 @@ test('Edit order saves on Done, changes nothing on Cancel, and keeps a person\'s
   }
   const names = () => h.value(`Holiday.sortedRecipients(season(), state.holidayPeopleSort).map(p => p.name)`);
   h.run(`setPeopleSort('name'); openHolidayReorder()`);
-  // Opening Edit order comes back to your own order.
-  assert.equal(h.value('state.holidayPeopleSort'), 'myOrder');
+  // The sheet lists your own order, but Cancel leaves the sort alone.
+  assert.deepEqual(h.value('state.holidayReorder.map(id => Holiday.findRecipient(season(), id).name)'), ['Ann', 'Bo', 'Cy']);
   h.run(`state.holidayReorder = Holiday.moveItem(state.holidayReorder, 2, 0); state.holidayReorder = null; render()`);
+  assert.equal(h.value('state.holidayPeopleSort'), 'name');
+  h.run(`setPeopleSort('myOrder')`);
   assert.deepEqual(names(), ['Ann', 'Bo', 'Cy']);
 
-  h.run(`openHolidayReorder(); state.holidayReorder = Holiday.moveItem(state.holidayReorder, 2, 0); saveHolidayReorder()`);
+  // Saving a new order switches the list back to it.
+  h.run(`setPeopleSort('name'); openHolidayReorder(); state.holidayReorder = Holiday.moveItem(state.holidayReorder, 2, 0); saveHolidayReorder()`);
+  assert.equal(h.value('state.holidayPeopleSort'), 'myOrder');
   assert.deepEqual(names(), ['Cy', 'Ann', 'Bo']);
   assert.equal(h.value('state.lastToast'), 'Order saved');
 

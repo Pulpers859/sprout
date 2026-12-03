@@ -174,10 +174,8 @@ struct HolidayDashboardView: View {
             Divider()
 
             Button("Edit order", systemImage: "arrow.up.arrow.down") {
-                // Arranging by hand only means something in your own order, so
-                // the list comes back to it rather than staying on a sort that
-                // would hide what was just done.
-                peopleSort = .myOrder
+                // The list switches to My order only once a new order is
+                // saved (see ContentView), so Cancel leaves the sort alone.
                 router.present(.reorderPeople)
             }
         } label: {
@@ -188,8 +186,11 @@ struct HolidayDashboardView: View {
             }
             .font(.footnote.weight(.semibold))
             .foregroundStyle(Color.sproutBerryText)
-            .frame(minHeight: 44)
+            // A 44pt target that does not make this header taller than the
+            // others: the padding is taken back with an equal negative one.
+            .padding(.vertical, 12)
             .contentShape(Rectangle())
+            .padding(.vertical, -12)
         }
         .accessibilityLabel("Sort people")
         .accessibilityValue(peopleSort.title)
@@ -277,7 +278,7 @@ struct HolidayDashboardView: View {
 
                     if index < gifts.count - 1 {
                         Divider()
-                            .padding(.leading, 54)
+                            .padding(.leading, 92)
                     }
                 }
             }

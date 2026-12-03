@@ -147,9 +147,7 @@ struct GiftRecipientDetailView: View {
             if tally.gifts > 0 {
                 let allWrapped = tally.wrapped >= tally.gifts
                 Label {
-                    Text(allWrapped
-                         ? (tally.gifts == 1 ? "Gift wrapped" : "All \(tally.gifts) gifts wrapped")
-                         : "\(tally.wrapped) of \(tally.gifts) gift\(tally.gifts == 1 ? "" : "s") wrapped")
+                    Text(wrapLine(tally))
                         .contentTransition(.numericText())
                 } icon: {
                     Image(systemName: allWrapped ? "checkmark.circle.fill" : "gift")
@@ -162,6 +160,14 @@ struct GiftRecipientDetailView: View {
         .padding(20)
         .background(AppSection.holiday.heroGradient, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .shadow(color: Color.sproutBerryDark.opacity(0.2), radius: 16, x: 0, y: 8)
+    }
+
+    private func wrapLine(_ tally: BudgetStore.HolidayRecipientTally) -> String {
+        if tally.wrapped >= tally.gifts {
+            return tally.gifts == 1 ? "Gift wrapped" : "All \(tally.gifts) gifts wrapped"
+        }
+        let noun = tally.gifts == 1 ? "gift" : "gifts"
+        return "\(tally.wrapped) of \(tally.gifts) \(noun) wrapped"
     }
 
     private func untargetedSummary(_ tally: BudgetStore.HolidayRecipientTally) -> String {
@@ -212,7 +218,7 @@ struct GiftRecipientDetailView: View {
 
                     if index < gifts.count - 1 {
                         Divider()
-                            .padding(.leading, 54)
+                            .padding(.leading, 92)
                     }
                 }
             }
