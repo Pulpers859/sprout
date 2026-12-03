@@ -182,8 +182,12 @@ struct HolidaySummaryCardView: View {
         let people = store.holidayRecipients.count
         let gifts = store.holidayGiftCount
         let returns = store.holidayReturnCount
+        let wrapped = store.holidayWrappedCount
 
         var parts = ["\(gifts) gift\(gifts == 1 ? "" : "s")"]
+        if gifts > 0 {
+            parts.append(wrapped >= gifts ? "all wrapped" : "\(wrapped) wrapped")
+        }
         if returns > 0 {
             parts.append("\(returns) return\(returns == 1 ? "" : "s")")
         }

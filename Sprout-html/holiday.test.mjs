@@ -6,6 +6,7 @@ import {
   remainingTargetsCents, unreservedCents, seasonProgress, recipientProgress, purchasesNewestFirst,
   purchasesFor, findRecipient, recipientsInDisplayOrder, unassignedRowCount, seasonIsEmpty,
   normalizeSeason, normalizeHistory, uniqueArchivedLabel, startNewSeason,
+  wrappedCount, sortedRecipients, reorderRecipients, nextSortOrder, moveItem, idsByName,
 } from './holiday.mjs';
 
 const at = iso => new Date(iso);
@@ -443,4 +444,96 @@ test('seasonIsEmpty only ignores a season with nothing in it', () => {
   assert.equal(seasonIsEmpty(season({ budget: 100 })), false);
   assert.equal(seasonIsEmpty(season({ recipients: [person('a')] })), false);
   assert.equal(seasonIsEmpty(season({ purchases: [gift('a')] })), false);
+});
+
+// ── Wrapped and People order (mirrors HolidayStoreTests on iOS) ──
+
+test('wrapping counts gifts only, never returns, and never touches money', () => {
+  const s = season({
+    recipients: [person('mom')],
+    purchases: [
+      gift('scarf', { recipientID: 'mom', amount: 4000, isWrapped: true }),
+      gift('book', { recipientID: 'mom', amount: 2000 }),
+      gift('mug', { recipientID: 'mom', amount: 1000, isReturn: true, isWrapped: true }),
+    ],
+  });
+  const tally = recipientTally(s, 'mom');
+  assert.equal(tally.wrapped, 1);
+  assert.equal(tally.unwrapped, 1);
+  assert.equal(tally.spentCents, 5000);
+  assert.equal(wrappedCount(s), 1);
+  // A return marked wrapped in a damaged file is read as unwrapped.
+  assert.equal(s.purchases.find(row => row.id === 'mug').isWrapped, false);
+  // A file from before wrapping existed reads as nothing wrapped.
+  assert.equal(season({ purchases: [gift('old')] }).purchases[0].isWrapped, false);
+});
+
+test('two copies of one gift that differ only in the tick are one gift, and keep the tick', () => {
+  const s = season({ purchases: [gift('scarf'), gift('scarf', { isWrapped: true })] });
+  assert.equal(s.purchases.length, 1);
+  assert.equal(s.purchases[0].isWrapped, true);
+  assert.equal(seasonSpentCents(s), 1000);
+});
+
+test('people keep their added order until arranged by hand', () => {
+  let s = season({ recipients: [
+    person('ann', { createdAt: '2026-11-01T12:00:00Z' }),
+    person('bo', { createdAt: '2026-11-02T12:00:00Z' }),
+    person('cy', { createdAt: '2026-11-03T12:00:00Z' }),
+  ] });
+  assert.deepEqual(recipientsInDisplayOrder(s).map(p => p.id), ['ann', 'bo', 'cy']);
+  assert.equal(nextSortOrder(s), null);
+
+  s = normalizeSeason(reorderRecipients(s, ['cy', 'ann', 'bo']));
+  assert.deepEqual(recipientsInDisplayOrder(s).map(p => p.id), ['cy', 'ann', 'bo']);
+  // A newcomer goes last, not back to wherever their join date sorts.
+  assert.equal(nextSortOrder(s), 3);
+  // The same order again is not a change.
+  assert.equal(reorderRecipients(s, ['cy', 'ann', 'bo']), null);
+});
+
+test('a partial or unknown reorder list cannot lose anyone', () => {
+  const s = season({ recipients: [person('ann'), person('bo', { createdAt: '2026-11-02T12:00:00Z' }), person('cy', { createdAt: '2026-11-03T12:00:00Z' })] });
+  const next = normalizeSeason(reorderRecipients(s, ['cy', 'ghost', 'cy']));
+  assert.deepEqual(recipientsInDisplayOrder(next).map(p => p.id), ['cy', 'ann', 'bo']);
+});
+
+test('a damaged position is ignored rather than trusted', () => {
+  const s = season({ recipients: [person('ann'), person('bo', { createdAt: '2026-11-02T12:00:00Z', sortOrder: -5 }), person('cy', { createdAt: '2026-11-03T12:00:00Z', sortOrder: 1.5 })] });
+  assert.deepEqual(recipientsInDisplayOrder(s).map(p => p.id), ['ann', 'bo', 'cy']);
+  assert.ok(s.recipients.every(p => !('sortOrder' in p)));
+});
+
+test('the order carries into the next season', () => {
+  const s = normalizeSeason(reorderRecipients(season({ recipients: [person('ann'), person('bo', { createdAt: '2026-11-02T12:00:00Z' })] }), ['bo', 'ann']));
+  const next = startNewSeason({ season: { ...s, purchases: [gift('x')] }, history: [], carryRecipients: true, now: at('2026-12-30T12:00:00Z') });
+  assert.deepEqual(recipientsInDisplayOrder(next.season).map(p => p.id), ['bo', 'ann']);
+});
+
+test('each sort falls back to your own order on a tie, as on iOS', () => {
+  let s = season({
+    recipients: [person('zed', { name: 'zed' }), person('amy', { name: 'Amy', createdAt: '2026-11-02T12:00:00Z' }), person('bea', { name: 'Bea', createdAt: '2026-11-03T12:00:00Z' })],
+    purchases: [
+      gift('train', { recipientID: 'zed', amount: 3000 }),
+      gift('kite', { recipientID: 'amy', amount: 3000 }),
+      gift('ball', { recipientID: 'amy', amount: 500 }),
+      gift('hat', { recipientID: 'bea', amount: 1000, isWrapped: true }),
+    ],
+  });
+  s = normalizeSeason(reorderRecipients(s, ['bea', 'zed', 'amy']));
+  const names = mode => sortedRecipients(s, mode).map(p => p.name);
+  assert.deepEqual(names('myOrder'), ['Bea', 'zed', 'Amy']);
+  assert.deepEqual(names('name'), ['Amy', 'Bea', 'zed']);
+  assert.deepEqual(names('mostSpent'), ['Amy', 'zed', 'Bea']);
+  assert.deepEqual(names('toWrap'), ['Amy', 'zed', 'Bea']);
+  // An unknown mode is your own order, not an error.
+  assert.deepEqual(names('bogus'), ['Bea', 'zed', 'Amy']);
+  assert.deepEqual(idsByName(s, ['zed', 'bea', 'amy']), ['amy', 'bea', 'zed']);
+});
+
+test('moveItem clamps at both ends', () => {
+  assert.deepEqual(moveItem(['a', 'b', 'c'], 0, -1), ['a', 'b', 'c']);
+  assert.deepEqual(moveItem(['a', 'b', 'c'], 0, 1), ['b', 'a', 'c']);
+  assert.deepEqual(moveItem(['a', 'b', 'c'], 2, 9), ['a', 'b', 'c']);
+  assert.deepEqual(moveItem(['a', 'b', 'c'], 2, 0), ['c', 'a', 'b']);
 });

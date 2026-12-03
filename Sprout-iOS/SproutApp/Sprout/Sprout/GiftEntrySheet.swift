@@ -47,6 +47,10 @@ struct GiftEntrySheet: View {
                     composerFields
                     dateRow
 
+                    if !draft.isReturn {
+                        wrappedRow
+                    }
+
                     if let validationMessage {
                         Label(validationMessage, systemImage: "exclamationmark.circle.fill")
                             .font(.footnote.weight(.medium))
@@ -227,6 +231,18 @@ struct GiftEntrySheet: View {
                 .datePickerStyle(.compact)
                 .tint(Color.sproutBerryDark)
         }
+    }
+
+    /// Beside the date, in the same shape, so it reads as one more fact about
+    /// the gift rather than a setting.
+    private var wrappedRow: some View {
+        Toggle(isOn: $draft.isWrapped) {
+            Label("Wrapped", systemImage: draft.isWrapped ? "checkmark.circle.fill" : "gift")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.sproutBerryText)
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .tint(Color.sproutBerryDark)
     }
 
     private var saveButton: some View {

@@ -8,11 +8,16 @@ struct GiftPurchaseRowView: View {
     /// one person and would only repeat it on every row.
     let recipientName: String?
     let emoji: String
+    /// Ticks the gift off as wrapped. Returns have nothing to wrap, so they get
+    /// an empty slot the same width and the avatars still line up.
+    let onToggleWrapped: () -> Void
     let onEdit: () -> Void
     let onRemove: () -> Void
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
+            wrapControl
+
             Text(purchase.isReturn ? "↩️" : emoji)
                 .font(.title3)
                 .frame(width: 40, height: 40)
@@ -56,6 +61,14 @@ struct GiftPurchaseRowView: View {
                 .foregroundStyle(purchase.isReturn ? Color.sageDark : Color.sproutText)
 
             Menu {
+                if !purchase.isReturn {
+                    Button(
+                        purchase.isWrapped ? "Mark as not wrapped" : "Mark as wrapped",
+                        systemImage: purchase.isWrapped ? "gift" : "gift.fill"
+                    ) {
+                        onToggleWrapped()
+                    }
+                }
                 Button(purchase.isReturn ? "Edit return" : "Edit gift", systemImage: "pencil") {
                     onEdit()
                 }
@@ -75,11 +88,41 @@ struct GiftPurchaseRowView: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint("Shows options to edit or remove")
+        .accessibilityActions {
+            if !purchase.isReturn {
+                Button(purchase.isWrapped ? "Mark as not wrapped" : "Mark as wrapped") {
+                    onToggleWrapped()
+                }
+            }
+        }
+    }
+
+    /// The Reminders idiom: an empty circle to tick, filled once it's done.
+    @ViewBuilder
+    private var wrapControl: some View {
+        if purchase.isReturn {
+            Color.clear
+                .frame(width: 28, height: 44)
+                .accessibilityHidden(true)
+        } else {
+            Button {
+                onToggleWrapped()
+            } label: {
+                Image(systemName: purchase.isWrapped ? "checkmark.circle.fill" : "circle")
+                    .font(.title2)
+                    .foregroundStyle(purchase.isWrapped ? Color.sproutBerryDark : Color.sproutTextMuted)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 28, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(purchase.isWrapped ? "Wrapped" : "Not wrapped")
+        }
     }
 
     private var accessibilityLabel: String {
         let amount = SproutFormatters.currency(purchase.amount)
-        let kind = purchase.isReturn ? "returned" : "gift"
+        let kind = purchase.isReturn ? "returned" : (purchase.isWrapped ? "gift, wrapped" : "gift, not wrapped")
         guard let recipientName else { return "\(purchase.name), \(kind), \(amount)" }
         return "\(purchase.name) for \(recipientName), \(kind), \(amount)"
     }
@@ -94,6 +137,8 @@ struct GiftRecipientRowView: View {
     let plannedAmount: MoneyAmount?
     let giftCount: Int
     let returnCount: Int
+    /// Gifts already wrapped, out of `giftCount`.
+    let wrappedCount: Int
     /// `nil` when the person has no target, which is not the same as a target
     /// of zero and must not render as a full bar.
     let progress: Double?
@@ -114,9 +159,10 @@ struct GiftRecipientRowView: View {
                 // Never hard-clipped to one line: at accessibility sizes
                 // "$50.00 over $100.00 planned" truncated mid-number, and a
                 // truncated money figure is a wrong money figure.
-                Text(subtitle)
+                // Interpolated rather than `Text + Text`, so the money figure
+                // can be red while the wrap count beside it is not.
+                Text("\(Text(subtitle).foregroundStyle(isOverTarget ? Color.sproutRed : Color.sproutTextMuted))\(wrapStatus)")
                     .font(.footnote)
-                    .foregroundStyle(isOverTarget ? Color.sproutRed : Color.sproutTextMuted)
                     .lineLimit(2)
                     .minimumScaleFactor(0.85)
                     .fixedSize(horizontal: false, vertical: true)
@@ -148,7 +194,31 @@ struct GiftRecipientRowView: View {
         .padding(.vertical, 12)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(name), \(SproutFormatters.currency(spent)) spent, \(subtitle), \(countSummary)")
+        .accessibilityLabel(accessibilityText)
+    }
+
+    /// "2 of 3 wrapped", or "all wrapped" once there's nothing left to do.
+    /// Shown only once there is a gift to wrap.
+    private var wrapSummary: String? {
+        guard giftCount > 0 else { return nil }
+        if wrappedCount >= giftCount { return "all wrapped" }
+        // Beside the gift count it is already on screen, so "2 wrapped" reads
+        // cleanly; beside a money figure the total has to be said.
+        return plannedAmount == nil ? "\(wrappedCount) wrapped" : "\(wrappedCount) of \(giftCount) wrapped"
+    }
+
+    private var wrapStatus: Text {
+        guard let wrapSummary else { return Text(verbatim: "") }
+        let done = wrappedCount >= giftCount
+        let separator = Text(verbatim: " · ").foregroundStyle(Color.sproutTextMuted)
+        let status = Text(wrapSummary).foregroundStyle(done ? Color.sproutBerryText : Color.sproutTextMuted)
+        return Text("\(separator)\(status)")
+    }
+
+    private var accessibilityText: String {
+        var parts = [name, "\(SproutFormatters.currency(spent)) spent", subtitle, countSummary]
+        if let wrapSummary { parts.append(wrapSummary) }
+        return parts.joined(separator: ", ")
     }
 
     /// Gifts and returns counted separately, so "3 gifts" never silently

@@ -1442,4 +1442,180 @@ struct HolidayStoreTests {
         store.activeTab = .grocery
         #expect(store.activeSection == .grocery)
     }
+
+    // MARK: - Wrapped
+
+    private func gift(_ store: BudgetStore, named name: String) throws -> GiftPurchase {
+        try #require(store.holidayPurchasesNewestFirst.first { $0.name == name })
+    }
+
+    @Test func tickingAGiftWrappedCountsItForThePersonAndTheSeason() throws {
+        let store = makeStore()
+        let mom = addPerson(store, "Mom")
+        addGift(store, "Scarf", 40, for: mom.id)
+        addGift(store, "Book", 20, for: mom.id)
+        addReturn(store, "Mug", 10, for: mom.id)
+
+        #expect(store.holidayTally(for: mom.id).wrapped == 0)
+        #expect(store.setHolidayPurchaseWrapped(try gift(store, named: "Scarf"), true))
+        #expect(store.holidayTally(for: mom.id).wrapped == 1)
+        #expect(store.holidayTally(for: mom.id).unwrapped == 1)
+        #expect(store.holidayWrappedCount == 1)
+        // Money is untouched by wrapping.
+        #expect(store.holidaySpent(for: mom.id) == MoneyAmount(dollars: 50))
+
+        // Setting the state it already has saves nothing.
+        #expect(store.setHolidayPurchaseWrapped(try gift(store, named: "Scarf"), true) == false)
+
+        #expect(store.setHolidayPurchaseWrapped(try gift(store, named: "Scarf"), false))
+        #expect(store.holidayWrappedCount == 0)
+    }
+
+    @Test func aReturnCanNeverBeWrapped() throws {
+        let store = makeStore()
+        addReturn(store, "Mug", 10)
+        let mug = try gift(store, named: "Mug")
+        #expect(store.setHolidayPurchaseWrapped(mug, true) == false)
+        #expect(try gift(store, named: "Mug").isWrapped == false)
+
+        // Not through a draft either, and turning a wrapped gift into a return
+        // clears the tick rather than counting a return as wrapped.
+        var draft = store.makeHolidayPurchaseDraft()
+        draft.name = "Socks"
+        draft.amountText = SproutMoneyText.editable(MoneyAmount(dollars: 5))
+        draft.isWrapped = true
+        #expect(store.addHolidayPurchase(draft: draft))
+        let socks = try gift(store, named: "Socks")
+        #expect(socks.isWrapped)
+        var edit = store.makeHolidayEditDraft(for: socks)
+        #expect(edit.isWrapped)
+        edit.isReturn = true
+        #expect(store.updateHolidayPurchase(socks, with: edit))
+        #expect(try gift(store, named: "Socks").isWrapped == false)
+        #expect(store.holidayWrappedCount == 0)
+    }
+
+    @Test func wrappedAndHandOrderSurviveABackupRoundTrip() throws {
+        let store = makeStore()
+        let mom = addPerson(store, "Mom")
+        let dad = addPerson(store, "Dad")
+        addGift(store, "Scarf", 40, for: mom.id)
+        store.setHolidayPurchaseWrapped(try gift(store, named: "Scarf"), true)
+        #expect(store.reorderHolidayRecipients([dad.id, mom.id]))
+
+        let restored = makeStore()
+        try restored.importBackupData(try store.exportBackupData())
+        #expect(try gift(restored, named: "Scarf").isWrapped)
+        #expect(restored.holidayRecipients.map(\.name) == ["Dad", "Mom"])
+    }
+
+    @Test func aFileWrittenBeforeWrappingExistedReadsAsNothingWrapped() throws {
+        let row = """
+        {"id":"\(UUID().uuidString)","recipientID":null,"name":"Scarf","amount":4000,"note":"","date":"2026-12-01T12:00:00Z","isReturn":false}
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let purchase = try decoder.decode(GiftPurchase.self, from: Data(row.utf8))
+        #expect(purchase.isWrapped == false)
+
+        // A damaged file that marks a return wrapped is read as unwrapped.
+        let returned = """
+        {"id":"\(UUID().uuidString)","recipientID":null,"name":"Mug","amount":1000,"note":"","date":"2026-12-01T12:00:00Z","isReturn":true,"isWrapped":true}
+        """
+        #expect(try decoder.decode(GiftPurchase.self, from: Data(returned.utf8)).isWrapped == false)
+    }
+
+    // MARK: - People order
+
+    @Test func peopleKeepTheirAddedOrderUntilArrangedByHand() {
+        let store = makeStore()
+        let ann = addPerson(store, "Ann")
+        let bo = addPerson(store, "Bo")
+        let cy = addPerson(store, "Cy")
+        #expect(store.holidayRecipients.map(\.id) == [ann.id, bo.id, cy.id])
+        #expect(store.holidaySeason.recipients.allSatisfy { $0.sortOrder == nil })
+
+        #expect(store.reorderHolidayRecipients([cy.id, ann.id, bo.id]))
+        #expect(store.holidayRecipients.map(\.id) == [cy.id, ann.id, bo.id])
+
+        // A newcomer goes last, not back to wherever their join date sorts.
+        let di = addPerson(store, "Di")
+        #expect(store.holidayRecipients.map(\.id) == [cy.id, ann.id, bo.id, di.id])
+
+        // The same order again is not a change.
+        #expect(store.reorderHolidayRecipients([cy.id, ann.id, bo.id, di.id]) == false)
+    }
+
+    @Test func aPartialOrUnknownListCannotLoseAnyone() {
+        let store = makeStore()
+        let ann = addPerson(store, "Ann")
+        let bo = addPerson(store, "Bo")
+        let cy = addPerson(store, "Cy")
+        #expect(store.reorderHolidayRecipients([cy.id, UUID(), cy.id]))
+        #expect(store.holidayRecipients.map(\.id) == [cy.id, ann.id, bo.id])
+        #expect(store.holidayRecipients.count == 3)
+    }
+
+    @Test func removingSomeoneLeavesTheRestInOrder() {
+        let store = makeStore()
+        let ann = addPerson(store, "Ann")
+        let bo = addPerson(store, "Bo")
+        let cy = addPerson(store, "Cy")
+        store.reorderHolidayRecipients([cy.id, bo.id, ann.id])
+        store.removeHolidayRecipient(bo)
+        #expect(store.holidayRecipients.map(\.id) == [cy.id, ann.id])
+    }
+
+    @Test func theOrderCarriesIntoTheNextSeason() {
+        let store = makeStore()
+        let ann = addPerson(store, "Ann")
+        let bo = addPerson(store, "Bo")
+        store.reorderHolidayRecipients([bo.id, ann.id])
+        store.startNewHolidaySeason(carryRecipients: true)
+        #expect(store.holidayRecipients.map(\.name) == ["Bo", "Ann"])
+    }
+
+    @Test func eachSortFallsBackToYourOwnOrderOnATie() throws {
+        let store = makeStore()
+        let zed = addPerson(store, "zed")
+        let amy = addPerson(store, "Amy")
+        let bea = addPerson(store, "Bea")
+        store.reorderHolidayRecipients([bea.id, zed.id, amy.id])
+
+        addGift(store, "Train", 30, for: zed.id)
+        addGift(store, "Kite", 30, for: amy.id)
+        addGift(store, "Ball", 5, for: amy.id)
+        addGift(store, "Hat", 10, for: bea.id)
+        store.setHolidayPurchaseWrapped(try gift(store, named: "Hat"), true)
+
+        #expect(store.holidayRecipients(sortedBy: .myOrder).map(\.name) == ["Bea", "zed", "Amy"])
+        // Case-insensitive, as a person reads it.
+        #expect(store.holidayRecipients(sortedBy: .name).map(\.name) == ["Amy", "Bea", "zed"])
+        #expect(store.holidayRecipients(sortedBy: .mostSpent).map(\.name) == ["Amy", "zed", "Bea"])
+        // Amy has two to wrap, zed one, Bea none.
+        #expect(store.holidayRecipients(sortedBy: .toWrap).map(\.name) == ["Amy", "zed", "Bea"])
+
+        // Sorting is a view; the stored order is untouched.
+        #expect(store.holidayRecipients.map(\.name) == ["Bea", "zed", "Amy"])
+    }
+
+    @Test func aDamagedPositionIsIgnoredRatherThanTrusted() throws {
+        let store = makeStore()
+        let ann = addPerson(store, "Ann")
+        let bo = addPerson(store, "Bo")
+        var exported = try #require(
+            try JSONSerialization.jsonObject(with: store.exportBackupData()) as? [String: Any]
+        )
+        var season = try #require(exported["holidaySeason"] as? [String: Any])
+        var people = try #require(season["recipients"] as? [[String: Any]])
+        let boIndex = try #require(people.firstIndex { ($0["name"] as? String) == "Bo" })
+        people[boIndex]["sortOrder"] = -5
+        season["recipients"] = people
+        exported["holidaySeason"] = season
+
+        let restored = makeStore()
+        try restored.importBackupData(try JSONSerialization.data(withJSONObject: exported))
+        #expect(restored.holidayRecipients.map(\.id) == [ann.id, bo.id])
+        #expect(restored.holidaySeason.recipients.allSatisfy { $0.sortOrder == nil })
+    }
 }

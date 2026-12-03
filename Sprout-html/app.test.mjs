@@ -854,3 +854,50 @@ test('recurring rules list by tab, then next date, then name', async () => {
   const html = h.app.innerHTML;
   assert.ok(html.indexOf('Alpha') < html.indexOf('beta') && html.indexOf('beta') < html.indexOf('Zed') && html.indexOf('Zed') < html.indexOf('Milk'));
 });
+
+test('the wrapped tick saves, survives an edit, and is never set on a return', async () => {
+  const h = harness(); await h.login();
+  h.run(`state.activeSection='holiday'; startHolidayGiftForm({ recipientID: null }); state.holidayForm.name='Scarf'; state.holidayForm.amount='40'; saveHolidayGift()`);
+  const id = h.value('state.holidaySeason.purchases[0].id');
+  assert.equal(h.value('state.holidaySeason.purchases[0].isWrapped'), false);
+  h.run(`toggleHolidayWrapped(${JSON.stringify(id)})`);
+  assert.equal(h.value('state.holidaySeason.purchases[0].isWrapped'), true);
+  assert.match(h.app.innerHTML, /1 gift · all wrapped/);
+  // Editing the gift keeps the tick; the form shows it.
+  h.run(`startHolidayGiftForm({ id: ${JSON.stringify(id)} })`);
+  assert.equal(h.value('state.holidayForm.wrapped'), true);
+  h.run(`state.holidayForm.note='blue'; saveHolidayGift()`);
+  assert.equal(h.value('state.holidaySeason.purchases[0].isWrapped'), true);
+  // Turned into a return, it is no longer wrapped.
+  h.run(`startHolidayGiftForm({ id: ${JSON.stringify(id)} }); state.holidayForm.isReturn=true; saveHolidayGift()`);
+  assert.equal(h.value('state.holidaySeason.purchases[0].isWrapped'), false);
+  h.run(`toggleHolidayWrapped(${JSON.stringify(id)})`);
+  assert.equal(h.value('state.holidaySeason.purchases[0].isWrapped'), false);
+});
+
+test('Edit order saves on Done, changes nothing on Cancel, and keeps a person\'s place through an edit', async () => {
+  const h = harness(); await h.login();
+  for (const name of ['Ann', 'Bo', 'Cy']) {
+    h.run(`startHolidayPersonForm(); state.holidayForm.name=${JSON.stringify(name)}; saveHolidayPerson()`);
+  }
+  const names = () => h.value(`Holiday.sortedRecipients(season(), state.holidayPeopleSort).map(p => p.name)`);
+  h.run(`setPeopleSort('name'); openHolidayReorder()`);
+  // Opening Edit order comes back to your own order.
+  assert.equal(h.value('state.holidayPeopleSort'), 'myOrder');
+  h.run(`state.holidayReorder = Holiday.moveItem(state.holidayReorder, 2, 0); state.holidayReorder = null; render()`);
+  assert.deepEqual(names(), ['Ann', 'Bo', 'Cy']);
+
+  h.run(`openHolidayReorder(); state.holidayReorder = Holiday.moveItem(state.holidayReorder, 2, 0); saveHolidayReorder()`);
+  assert.deepEqual(names(), ['Cy', 'Ann', 'Bo']);
+  assert.equal(h.value('state.lastToast'), 'Order saved');
+
+  // Editing someone keeps their place; a newcomer goes last.
+  const bo = h.value(`season().recipients.find(p => p.name === 'Bo').id`);
+  h.run(`startHolidayPersonForm(${JSON.stringify(bo)}); state.holidayForm.name='Bob'; saveHolidayPerson()`);
+  h.run(`startHolidayPersonForm(); state.holidayForm.name='Di'; saveHolidayPerson()`);
+  assert.deepEqual(names(), ['Cy', 'Ann', 'Bob', 'Di']);
+
+  // The sort choice is remembered on this device.
+  h.run(`setPeopleSort('mostSpent')`);
+  assert.equal(h.storage.get('sprout:holidayPeopleSort'), 'mostSpent');
+});

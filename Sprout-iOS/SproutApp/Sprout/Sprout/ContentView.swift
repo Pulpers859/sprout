@@ -404,6 +404,15 @@ struct ContentView: View {
 
         case .seasonHistory:
             HolidaySeasonsSheet()
+
+        case .reorderPeople:
+            HolidayPeopleOrderSheet { ids in
+                if store.reorderHolidayRecipients(ids) {
+                    HapticFeedback.light()
+                    showSuccessToast("Order saved")
+                }
+                holidayRouter.dismiss()
+            }
         }
     }
 

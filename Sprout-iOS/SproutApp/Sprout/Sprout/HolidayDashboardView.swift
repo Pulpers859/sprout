@@ -8,6 +8,9 @@ struct HolidayDashboardView: View {
     let onOpenSettings: () -> Void
 
     @State private var searchText = ""
+    /// A viewing preference, so it lives on the device rather than in the
+    /// season. The hand-arranged order it falls back to is data.
+    @AppStorage("holidayPeopleSort") private var peopleSort: HolidayPeopleSort = .myOrder
 
     var body: some View {
         ScrollView {
@@ -85,11 +88,18 @@ struct HolidayDashboardView: View {
 
     @ViewBuilder
     private var peopleSection: some View {
-        let recipients = store.holidayRecipients
+        let recipients = store.holidayRecipients(sortedBy: peopleSort)
 
         VStack(alignment: .leading, spacing: 0) {
-            sectionHeader("People", detail: "\(recipients.count)")
-                .padding(.bottom, 8)
+            HStack(alignment: .firstTextBaseline) {
+                sectionHeader("People", detail: "\(recipients.count)")
+                Spacer(minLength: 8)
+                // Nothing to order with fewer than two people.
+                if recipients.count > 1 {
+                    peopleSortMenu
+                }
+            }
+            .padding(.bottom, 8)
 
             // Gated on the people list alone. It used to also require zero
             // unassigned gifts, so logging one gift with nobody added flipped
@@ -119,6 +129,7 @@ struct HolidayDashboardView: View {
                             plannedAmount: recipient.plannedAmount,
                             giftCount: tally.gifts,
                             returnCount: tally.returns,
+                            wrappedCount: tally.wrapped,
                             progress: store.holidayProgress(forRecipient: recipient)
                         )
                     }
@@ -143,6 +154,45 @@ struct HolidayDashboardView: View {
                 }
             }
         }
+        // Rows slide into their new places when the order changes, including
+        // when ticking a gift moves someone under "Still to wrap".
+        .animation(.snappy(duration: 0.3), value: recipients.map(\.id))
+    }
+
+    /// The header's sort control, in the shape iOS uses for this everywhere: the
+    /// current choice as the label, a checkmarked list behind it, and the one
+    /// action that changes the underlying order at the bottom.
+    private var peopleSortMenu: some View {
+        Menu {
+            Picker("Sort people by", selection: $peopleSort) {
+                ForEach(HolidayPeopleSort.allCases) { sort in
+                    Label(sort.title, systemImage: sort.symbolName)
+                        .tag(sort)
+                }
+            }
+
+            Divider()
+
+            Button("Edit order", systemImage: "arrow.up.arrow.down") {
+                // Arranging by hand only means something in your own order, so
+                // the list comes back to it rather than staying on a sort that
+                // would hide what was just done.
+                peopleSort = .myOrder
+                router.present(.reorderPeople)
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(peopleSort.title)
+                Image(systemName: "chevron.up.chevron.down")
+                    .imageScale(.small)
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Color.sproutBerryText)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Sort people")
+        .accessibilityValue(peopleSort.title)
     }
 
     /// Gifts that belong to nobody in particular, plus any whose person was
@@ -166,6 +216,7 @@ struct HolidayDashboardView: View {
                         plannedAmount: nil,
                         giftCount: tally.gifts,
                         returnCount: tally.returns,
+                        wrappedCount: tally.wrapped,
                         progress: nil
                     )
                 }
@@ -219,6 +270,7 @@ struct HolidayDashboardView: View {
                         purchase: purchase,
                         recipientName: recipient?.name ?? "Not for one person",
                         emoji: recipient?.emoji ?? "🎁",
+                        onToggleWrapped: { toggleWrapped(purchase) },
                         onEdit: { router.present(.editGift(purchase)) },
                         onRemove: { router.confirm(.removeGift(purchase)) }
                     )
@@ -229,6 +281,13 @@ struct HolidayDashboardView: View {
                     }
                 }
             }
+        }
+    }
+
+    private func toggleWrapped(_ purchase: GiftPurchase) {
+        HapticFeedback.light()
+        withAnimation(.snappy(duration: 0.25)) {
+            store.setHolidayPurchaseWrapped(purchase, !purchase.isWrapped)
         }
     }
 

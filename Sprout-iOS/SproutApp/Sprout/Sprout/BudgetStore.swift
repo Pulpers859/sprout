@@ -85,9 +85,12 @@ final class BudgetStore: ObservableObject {
         var spent: MoneyAmount = .zero
         var gifts = 0
         var returns = 0
+        /// Gifts already wrapped. Returns are never counted.
+        var wrapped = 0
 
         var rows: Int { gifts + returns }
         var isEmpty: Bool { rows == 0 }
+        var unwrapped: Int { max(gifts - wrapped, 0) }
     }
 
     struct HolidaySpendTotals {
@@ -828,6 +831,75 @@ final class BudgetStore: ObservableObject {
 
     var holidayReturnCount: Int { snapshot.holidaySeason.returnCount }
 
+    var holidayWrappedCount: Int { snapshot.holidaySeason.wrappedCount }
+
+    /// The People list in the order asked for. Every ordering falls back to the
+    /// user's own order on a tie, so switching between them never shuffles
+    /// people who compare equal.
+    func holidayRecipients(sortedBy sort: HolidayPeopleSort) -> [GiftRecipient] {
+        let mine = holidayRecipients
+        guard sort != .myOrder else { return mine }
+
+        return mine.enumerated().sorted { lhs, rhs in
+            let left = lhs.element
+            let right = rhs.element
+            switch sort {
+            case .myOrder:
+                break
+            case .name:
+                let order = left.name.localizedStandardCompare(right.name)
+                if order != .orderedSame { return order == .orderedAscending }
+            case .mostSpent:
+                let leftSpent = holidayTally(for: left.id).spent
+                let rightSpent = holidayTally(for: right.id).spent
+                if leftSpent != rightSpent { return leftSpent > rightSpent }
+            case .toWrap:
+                let leftCount = holidayTally(for: left.id).unwrapped
+                let rightCount = holidayTally(for: right.id).unwrapped
+                if leftCount != rightCount { return leftCount > rightCount }
+            }
+            return lhs.offset < rhs.offset
+        }
+        .map(\.element)
+    }
+
+    /// Saves a hand-arranged order. Everyone gets a position, so the order no
+    /// longer depends on when people were added; anyone missing from `ids`
+    /// keeps their place after the people who were listed.
+    ///
+    /// Returns whether anything changed, so an untouched Done saves nothing.
+    @discardableResult
+    func reorderHolidayRecipients(_ ids: [UUID]) -> Bool {
+        let current = holidayRecipients.map(\.id)
+        var ordered: [UUID] = []
+        var seen = Set<UUID>()
+        for id in ids + current where current.contains(id) && seen.insert(id).inserted {
+            ordered.append(id)
+        }
+        guard ordered != current else { return false }
+
+        let position = Dictionary(uniqueKeysWithValues: ordered.enumerated().map { ($1, $0) })
+        for index in snapshot.holidaySeason.recipients.indices {
+            let id = snapshot.holidaySeason.recipients[index].id
+            snapshot.holidaySeason.recipients[index].sortOrder = position[id]
+        }
+        persist()
+        return true
+    }
+
+    /// Ticks a gift off as wrapped, or un-ticks it. A return is never wrapped.
+    @discardableResult
+    func setHolidayPurchaseWrapped(_ purchase: GiftPurchase, _ isWrapped: Bool) -> Bool {
+        guard let index = snapshot.holidaySeason.purchases.firstIndex(where: { $0.id == purchase.id }) else {
+            return false
+        }
+        let value = isWrapped && !snapshot.holidaySeason.purchases[index].isReturn
+        guard snapshot.holidaySeason.purchases[index].isWrapped != value else { return false }
+        snapshot.holidaySeason.purchases[index].isWrapped = value
+        persist()
+        return true
+    }
+
     func holidayTally(for recipientID: UUID?) -> HolidayRecipientTally {
         let totals = holidaySpendCache ?? rebuildHolidaySpendCache()
         guard let recipientID else { return totals.unassigned }
@@ -905,7 +977,12 @@ final class BudgetStore: ObservableObject {
 
             func apply(to tally: inout HolidayRecipientTally) {
                 tally.spent += signed
-                if purchase.isReturn { tally.returns += 1 } else { tally.gifts += 1 }
+                if purchase.isReturn {
+                    tally.returns += 1
+                } else {
+                    tally.gifts += 1
+                    if purchase.isWrapped { tally.wrapped += 1 }
+                }
             }
 
             if let id = purchase.recipientID {
@@ -945,7 +1022,10 @@ final class BudgetStore: ObservableObject {
             name: name,
             emoji: draft.emoji.isEmpty ? GiftRecipient.defaultEmoji : draft.emoji,
             plannedAmount: planned,
-            createdAt: now()
+            createdAt: now(),
+            // Last, once the list has been arranged by hand. Added order puts a
+            // new person last anyway until then.
+            sortOrder: snapshot.holidaySeason.nextRecipientSortOrder
         )
         snapshot.holidaySeason.recipients.append(recipient)
         persist()
@@ -1012,7 +1092,8 @@ final class BudgetStore: ObservableObject {
             note: purchase.note,
             date: purchase.date,
             recipientID: purchase.recipientID,
-            isReturn: purchase.isReturn
+            isReturn: purchase.isReturn,
+            isWrapped: purchase.isWrapped
         )
     }
 
@@ -1033,7 +1114,8 @@ final class BudgetStore: ObservableObject {
                 amount: amount,
                 note: draft.note.trimmingCharacters(in: .whitespacesAndNewlines),
                 date: draft.date,
-                isReturn: draft.isReturn
+                isReturn: draft.isReturn,
+                isWrapped: draft.isWrapped
             )
         )
         persist()
@@ -1057,6 +1139,7 @@ final class BudgetStore: ObservableObject {
         snapshot.holidaySeason.purchases[index].date = draft.date
         snapshot.holidaySeason.purchases[index].recipientID = existingRecipientID(draft.recipientID)
         snapshot.holidaySeason.purchases[index].isReturn = draft.isReturn
+        snapshot.holidaySeason.purchases[index].isWrapped = draft.isWrapped && !draft.isReturn
         persist()
         return true
     }
@@ -1205,6 +1288,9 @@ final class BudgetStore: ObservableObject {
             if recipient.createdAt <= .distantPast {
                 recipient.createdAt = season.startedAt > .distantPast ? season.startedAt : now()
             }
+            if let position = recipient.sortOrder, !GiftRecipient.sortOrderRange.contains(position) {
+                recipient.sortOrder = nil
+            }
 
             if let existing = recipientsByID[recipient.id] {
                 if existing.hasSameContent(as: recipient) { continue }
@@ -1228,9 +1314,18 @@ final class BudgetStore: ObservableObject {
             if let id = purchase.recipientID, recipientsByID[id] == nil {
                 purchase.recipientID = nil
             }
+            if purchase.isReturn { purchase.isWrapped = false }
 
             if let existing = purchasesByID[purchase.id] {
-                if existing.hasSameContent(as: purchase) { continue }
+                if existing.hasSameContent(as: purchase) {
+                    // The same gift twice. Keep the tick if either copy had it.
+                    if purchase.isWrapped, !existing.isWrapped,
+                       let kept = purchases.firstIndex(where: { $0.id == existing.id }) {
+                        purchases[kept].isWrapped = true
+                        purchasesByID[existing.id] = purchases[kept]
+                    }
+                    continue
+                }
                 purchase.id = UUID()
             }
             purchasesByID[purchase.id] = purchase

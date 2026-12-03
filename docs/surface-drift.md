@@ -342,6 +342,25 @@ rather than described as aligned.
 - iOS quarantines corrupt saves to timestamped files and prunes to three; web
   keeps one `:recovery` slot in browser storage.
 
+## Landed on both surfaces together (2026-12-03)
+
+- **Wrapped tick on gifts.** `GiftPurchase.isWrapped` (iOS) / `isWrapped` on a
+  holiday purchase (web), always false on a return on both. A tick beside each
+  gift, a "Mark as wrapped" menu item, a Wrapped switch in the gift form, and
+  counts on the person row, the person screen and the season card, worded the
+  same on both. Two copies of one gift that differ only in the tick are one
+  gift on both (the tick is kept). Haptics on tick are iOS-only, as with every
+  other haptic.
+- **People order.** `sortOrder` on a person, absent until the list is arranged
+  by hand, so existing lists keep their added order exactly. A sort menu on the
+  People header (My order, Name, Most spent, Still to wrap) — a per-device
+  preference on both (`@AppStorage` / `localStorage`), every sort tie-breaking
+  on My order — and an Edit order sheet with drag handles and an A-to-Z button.
+  iOS uses a system `List` in edit mode; web drags with pointer events and also
+  moves a focused handle with the arrow keys. A newcomer goes last once an order
+  is set, editing someone keeps their place, and the order carries into a new
+  season when people are carried.
+
 ## Verification
 
 Run the Node regression command in `README.md`. It exercises the pure modules

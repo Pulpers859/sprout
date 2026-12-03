@@ -111,8 +111,19 @@ struct GiftRecipient: Codable, Hashable, Identifiable {
     /// were already divided up.
     var plannedAmount: MoneyAmount?
     var createdAt: Date
+    /// Position in the order the user arranged by hand, or `nil` until they do.
+    ///
+    /// An explicit number rather than the array's order, because the array has
+    /// never been the display order: people were shown by `createdAt`, and a
+    /// list whose stored order differs from its creation order would otherwise
+    /// visibly reshuffle on the first launch of this build. Until someone drags
+    /// a row, nobody has one and the list keeps its added order exactly.
+    var sortOrder: Int?
 
     static let defaultEmoji = "🎁"
+
+    /// Anything outside this is damage, not a position a drag could produce.
+    static let sortOrderRange = 0...10_000
 
     /// Everything except the id, for the same reason as on `GiftPurchase`.
     func hasSameContent(as other: GiftRecipient) -> Bool {
@@ -131,17 +142,19 @@ struct GiftRecipient: Codable, Hashable, Identifiable {
         name: String,
         emoji: String = GiftRecipient.defaultEmoji,
         plannedAmount: MoneyAmount? = nil,
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        sortOrder: Int? = nil
     ) {
         self.id = id
         self.name = name
         self.emoji = emoji
         self.plannedAmount = plannedAmount
         self.createdAt = createdAt
+        self.sortOrder = sortOrder
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, emoji, plannedAmount, createdAt
+        case id, name, emoji, plannedAmount, createdAt, sortOrder
     }
 
     /// Only `name` is worth failing a row over — a person with no name can't be
@@ -155,6 +168,7 @@ struct GiftRecipient: Codable, Hashable, Identifiable {
         emoji = storedEmoji.isEmpty ? Self.defaultEmoji : storedEmoji
         plannedAmount = (try? container.decodeIfPresent(MoneyAmount.self, forKey: .plannedAmount)) ?? nil
         createdAt = ((try? container.decodeIfPresent(Date.self, forKey: .createdAt)) ?? nil) ?? .distantPast
+        sortOrder = (try? container.decodeIfPresent(Int.self, forKey: .sortOrder)) ?? nil
     }
 }
 
@@ -179,6 +193,9 @@ struct GiftPurchase: Codable, Hashable, Identifiable {
     /// would lose the record of what was bought, and editing its amount down
     /// would lose the fact that money moved twice.
     var isReturn: Bool
+    /// Whether the gift is wrapped yet. Always false on a return, which is
+    /// money coming back rather than something to wrap.
+    var isWrapped: Bool
 
     init(
         id: UUID = UUID(),
@@ -187,7 +204,8 @@ struct GiftPurchase: Codable, Hashable, Identifiable {
         amount: MoneyAmount,
         note: String = "",
         date: Date,
-        isReturn: Bool = false
+        isReturn: Bool = false,
+        isWrapped: Bool = false
     ) {
         self.id = id
         self.recipientID = recipientID
@@ -196,14 +214,21 @@ struct GiftPurchase: Codable, Hashable, Identifiable {
         self.note = note
         self.date = date
         self.isReturn = isReturn
+        self.isWrapped = isWrapped && !isReturn
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, recipientID, name, amount, note, date, isReturn
+        case id, recipientID, name, amount, note, date, isReturn, isWrapped
     }
 
     /// Everything except the id. Used to tell a merge artifact (the same row
     /// twice) apart from two different rows that happen to share an id.
+    ///
+    /// `isWrapped` is deliberately left out. Two copies of one gift that differ
+    /// only in whether it was wrapped are still one gift; treating them as two
+    /// would re-identify the copy and count its money twice, which is a far
+    /// worse outcome than losing a tick. Normalization keeps the tick if either
+    /// copy had it.
     func hasSameContent(as other: GiftPurchase) -> Bool {
         recipientID == other.recipientID
             && name == other.name
@@ -224,6 +249,7 @@ struct GiftPurchase: Codable, Hashable, Identifiable {
         note = ((try? container.decodeIfPresent(String.self, forKey: .note)) ?? nil) ?? ""
         date = ((try? container.decodeIfPresent(Date.self, forKey: .date)) ?? nil) ?? .distantPast
         isReturn = ((try? container.decodeIfPresent(Bool.self, forKey: .isReturn)) ?? nil) ?? false
+        isWrapped = !isReturn && (((try? container.decodeIfPresent(Bool.self, forKey: .isWrapped)) ?? nil) ?? false)
     }
 }
 
@@ -354,6 +380,11 @@ struct HolidaySeason: Codable, Hashable, Identifiable {
         purchases.reduce(0) { $0 + ($1.isReturn ? 1 : 0) }
     }
 
+    /// Gifts that are wrapped. Returns are never counted.
+    var wrappedCount: Int {
+        purchases.reduce(0) { $0 + ($1.isWrapped && !$1.isReturn ? 1 : 0) }
+    }
+
     /// Sum of the per-person targets that are actually set.
     var plannedTotal: MoneyAmount {
         recipients.reduce(.zero) { $0 + ($1.plannedAmount ?? .zero) }
@@ -435,15 +466,64 @@ struct HolidaySeason: Codable, Hashable, Identifiable {
         return recipients.first { $0.id == id }
     }
 
-    /// People in the order they were added, which is the order the user built the
-    /// list in. Ties fall back to the name so the order is deterministic for a
-    /// file whose timestamps were lost.
+    /// The user's own order: anyone placed by hand first, in that order, then
+    /// everyone else in the order they were added. Until the list is arranged
+    /// by hand nobody has a position, so this is exactly the added order. Ties
+    /// fall back to the name so the order is deterministic for a file whose
+    /// timestamps were lost.
     var recipientsInDisplayOrder: [GiftRecipient] {
         recipients.sorted { lhs, rhs in
+            switch (lhs.sortOrder, rhs.sortOrder) {
+            case let (left?, right?) where left != right:
+                return left < right
+            case (.some, nil):
+                return true
+            case (nil, .some):
+                return false
+            default:
+                break
+            }
             if lhs.createdAt == rhs.createdAt {
                 return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
             }
             return lhs.createdAt < rhs.createdAt
+        }
+    }
+
+    /// Where a newly added person goes: last, once the list has been arranged
+    /// by hand, and no position at all (so added order) until then.
+    var nextRecipientSortOrder: Int? {
+        guard let highest = recipients.compactMap(\.sortOrder).max() else { return nil }
+        return min(highest + 1, GiftRecipient.sortOrderRange.upperBound)
+    }
+}
+
+/// How the People list on the Holiday tab is ordered. A viewing preference,
+/// kept per device like the selected tab; the hand-arranged order itself is
+/// data and travels with the season.
+enum HolidayPeopleSort: String, CaseIterable, Identifiable {
+    case myOrder
+    case name
+    case mostSpent
+    case toWrap
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .myOrder: "My order"
+        case .name: "Name"
+        case .mostSpent: "Most spent"
+        case .toWrap: "Still to wrap"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .myOrder: "line.3.horizontal"
+        case .name: "textformat"
+        case .mostSpent: "dollarsign.circle"
+        case .toWrap: "gift"
         }
     }
 }
@@ -456,6 +536,7 @@ struct GiftPurchaseDraft: Equatable {
     var date = Date()
     var recipientID: UUID?
     var isReturn = false
+    var isWrapped = false
 
     init(
         name: String = "",
@@ -463,7 +544,8 @@ struct GiftPurchaseDraft: Equatable {
         note: String = "",
         date: Date = Date(),
         recipientID: UUID? = nil,
-        isReturn: Bool = false
+        isReturn: Bool = false,
+        isWrapped: Bool = false
     ) {
         self.name = name
         self.amountText = amountText
@@ -471,6 +553,7 @@ struct GiftPurchaseDraft: Equatable {
         self.date = date
         self.recipientID = recipientID
         self.isReturn = isReturn
+        self.isWrapped = isWrapped
     }
 
     /// `SproutMoneyText` is the only amount parser in the app on purpose. A

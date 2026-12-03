@@ -341,6 +341,63 @@
     width: 40px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--text3);
     border-radius: 12px;
   }
+  /* ── Wrapped tick, beside each gift. Reminders' idiom: a circle to tick. ── */
+  .wrap-check {
+    flex: none; width: 28px; height: 44px; margin-right: -4px; padding: 0; border: 0; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center; background: transparent; color: var(--text3);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .wrap-check.on { color: var(--accent-dark); }
+  .wrap-check.placeholder { visibility: hidden; }
+  .wrap-check.pop svg { animation: wrap-pop .3s cubic-bezier(.3,1.4,.6,1); }
+  @keyframes wrap-pop { from { transform: scale(.55); } to { transform: scale(1); } }
+  .wrap-status { color: var(--text3); }
+  .wrap-status.done { color: var(--accent-text); font-weight: 600; }
+  .hero-wrap { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-weight: 600; }
+
+  /* ── People sort control and the Edit order sheet ── */
+  .section-head .sort-menu { align-self: baseline; margin-left: auto; }
+  /* A 44px target that does not push the heading down: the padding is taken
+     back with an equal negative margin. */
+  .sort-btn {
+    display: inline-flex; align-items: center; gap: 4px; padding: 12px 2px 12px 10px; margin: -12px 0;
+    font-size: 14px; font-weight: 600; color: var(--accent-text);
+  }
+  .menu-label { padding: 8px 12px 4px; font-size: 13px; color: var(--text3); }
+  .menu-check { width: 18px; flex: none; display: flex; color: var(--accent-dark); }
+  .modal.reorder-modal { text-align: left; max-width: 420px; padding: 18px 18px 20px; }
+  .reorder-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+  .reorder-head .modal-title { margin: 0; font-size: 17px; }
+  .link-btn { border: 0; background: transparent; padding: 10px 4px; min-height: 44px; font-size: 16px; color: var(--accent-text); }
+  .link-btn.strong { font-weight: 700; }
+  .reorder-list { display: flex; flex-direction: column; background: var(--card-soft); border-radius: 16px; padding: 2px 0; }
+  .reorder-row {
+    display: flex; align-items: center; gap: 12px; padding: 6px 4px 6px 12px; position: relative;
+    background: var(--card-soft); border-radius: 14px; touch-action: pan-y;
+  }
+  .reorder-row + .reorder-row::before { content: ""; position: absolute; top: 0; left: 60px; right: 12px; height: 1px; background: var(--border); }
+  .reorder-row .avatar { width: 36px; height: 36px; font-size: 18px; background: var(--card); }
+  .reorder-row .row-title { flex: 1; min-width: 0; font-size: 16px; }
+  .reorder-row.dragging { z-index: 2; background: var(--card); box-shadow: 0 10px 28px rgba(0,0,0,0.22); }
+  .reorder-row.dragging::before, .reorder-row.dragging + .reorder-row::before { display: none; }
+  .reorder-handle {
+    flex: none; width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; color: var(--text3);
+    display: flex; align-items: center; justify-content: center; touch-action: none; cursor: grab;
+    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+  }
+  .reorder-row.dragging .reorder-handle { cursor: grabbing; color: var(--text1); }
+  .reorder-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+  .reorder-foot .settings-help { margin: 0; flex: 1; min-width: 0; }
+  .reorder-foot .btn { flex: none; white-space: nowrap; }
+  @media (prefers-reduced-motion: reduce) { .wrap-check.pop svg { animation: none; } }
+  /* The tick costs a column; on the narrowest phones the avatar and gaps give
+     some of it back so the gift's name stays readable. */
+  @media (max-width: 360px) {
+    .row-main:has(.wrap-check) { gap: 8px; }
+    .row-main:has(.wrap-check) .avatar { width: 34px; height: 34px; font-size: 17px; }
+    .row:has(.wrap-check) .row-more { width: 32px; }
+  }
+
   .mini-track { display: block; height: 4px; border-radius: 99px; background: var(--track); margin-top: 7px; overflow: hidden; }
   .mini-fill { display: block; height: 100%; border-radius: 99px; background: var(--accent); max-width: 100%; }
   .mini-fill.over { background: var(--red); }
@@ -661,6 +718,9 @@
     holidayDetailId: undefined, // undefined = list; null = unassigned; id = person
     showHolidaySeasons: false,
     pendingHolidayDelete: null, // {kind:"gift"|"person"|"season", id}
+    holidayPeopleSort: readPeopleSort(), // a per-device viewing preference, as on iOS
+    holidayReorder: null,     // null | [person ids] while "Edit order" is open
+    holidayWrapPop: null,     // the gift just ticked, so only it animates
   };
 
   // ── Helpers ──
@@ -829,7 +889,7 @@
     state.holidayFormError = "";
     state.holidaySearch = "";
     state.holidayDetailId = undefined;
-    state.showHolidaySeasons = false;
+    state.showHolidaySeasons = false; state.holidayReorder = null;
     state.pendingHolidayDelete = null;
     if (warnings.length) {
       state.writeBlocked = true;
@@ -1127,6 +1187,7 @@
           date: holidayDayValue(existing.date), recipientID: existing.recipientID ?? null,
           // Already decided for an existing row.
           recipientChosen: true, isReturn: existing.isReturn,
+          wrapped: existing.isWrapped === true,
         }
       : {
           kind: "gift", id: null, name: "", amount: "", note: "", date: getToday(),
@@ -1135,7 +1196,7 @@
           // `recipientID: null` cannot by itself distinguish "not for one
           // person" from "nobody has said yet".
           recipientChosen: recipientID !== undefined,
-          isReturn,
+          isReturn, wrapped: false,
         };
     render();
   }
@@ -1182,6 +1243,7 @@
       recipientID: form.recipientID ?? null,
       name, amount: cents, note: form.note.trim(),
       date: holidayDateToIso(form.date), isReturn: Boolean(form.isReturn),
+      isWrapped: !form.isReturn && Boolean(form.wrapped),
     };
     const purchases = form.id
       ? current.purchases.map(existing => (existing.id === form.id ? row : existing))
@@ -1212,13 +1274,17 @@
       state.holidayFormError = `Sprout holds up to ${Holiday.RECIPIENT_LIMIT} people in a season.`;
       render(); return;
     }
+    const before = form.id ? Holiday.findRecipient(current, form.id) : null;
     const person = {
       id: form.id || newHolidayId(),
       name, emoji: form.emoji || Holiday.DEFAULT_RECIPIENT_EMOJI,
       plannedAmount: planned,
       createdAt: form.id
-        ? (Holiday.findRecipient(current, form.id)?.createdAt || new Date().toISOString())
+        ? (before?.createdAt || new Date().toISOString())
         : new Date().toISOString(),
+      // Editing someone keeps their place; a newcomer goes last once the list
+      // has been arranged by hand.
+      sortOrder: form.id ? (before?.sortOrder ?? null) : Holiday.nextSortOrder(current),
     };
     const recipients = form.id
       ? current.recipients.map(existing => (existing.id === form.id ? person : existing))
@@ -1250,6 +1316,56 @@
       : "New holiday season started.";
     render();
     showToast("New season started");
+  }
+
+  /** Ticks a gift off as wrapped, or un-ticks it. Returns have nothing to wrap. */
+  function toggleHolidayWrapped(id) {
+    if (!canEdit()) return;
+    const current = season();
+    const row = current.purchases.find(purchase => purchase.id === id);
+    if (!row || row.isReturn) return;
+    const wrapped = row.isWrapped !== true;
+    commitSeason({ ...current, purchases: current.purchases.map(purchase => (purchase.id === id ? { ...purchase, isWrapped: wrapped } : purchase)) });
+    state.holidayWrapPop = wrapped ? id : null;
+    render();
+    state.holidayWrapPop = null;
+  }
+
+  const PEOPLE_SORT_KEY = "sprout:holidayPeopleSort";
+  function readPeopleSort() {
+    try {
+      const stored = localStorage.getItem(PEOPLE_SORT_KEY);
+      return Holiday.PEOPLE_SORTS.some(sort => sort.id === stored) ? stored : "myOrder";
+    } catch { return "myOrder"; }
+  }
+  function setPeopleSort(id) {
+    state.holidayPeopleSort = Holiday.PEOPLE_SORTS.some(sort => sort.id === id) ? id : "myOrder";
+    try { localStorage.setItem(PEOPLE_SORT_KEY, state.holidayPeopleSort); } catch {}
+  }
+
+  /** Arranging by hand only means something in your own order, so the list
+   * comes back to it rather than staying on a sort that would hide the result. */
+  function openHolidayReorder() {
+    if (!canEdit()) return;
+    setPeopleSort("myOrder");
+    state.holidayReorder = Holiday.recipientsInDisplayOrder(season()).map(person => person.id);
+    render();
+  }
+  function saveHolidayReorder() {
+    const ids = state.holidayReorder;
+    state.holidayReorder = null;
+    const next = canEdit() && ids ? Holiday.reorderRecipients(season(), ids) : null;
+    if (next) commitSeason(next);
+    render();
+    if (next) showToast("Order saved");
+  }
+  function moveHolidayReorder(id, delta) {
+    const ids = state.holidayReorder || [];
+    const from = ids.indexOf(id);
+    if (from < 0) return;
+    state.holidayReorder = Holiday.moveItem(ids, from, from + delta);
+    render();
+    document.getElementById(`reorderHandle-${id}`)?.focus();
   }
 
   function saveHolidayRename() {
@@ -1303,7 +1419,7 @@
     state.holidayForm = null; state.holidayFormError = "";
     state.holidayDetailId = undefined; state.holidaySearch = "";
     state.txSearch = "";
-    state.pendingHolidayDelete = null; state.showHolidaySeasons = false;
+    state.pendingHolidayDelete = null; state.showHolidaySeasons = false; state.holidayReorder = null;
     state.formEmoji = budgetCat() === "personal" ? (state.personalCategories[0]?.emoji || "🛍️") : "🛒";
     render();
   }
@@ -1603,7 +1719,18 @@
     logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
     x: '<path d="M18 6 6 18M6 6l12 12"/>',
     list: '<path d="M3 12h.01M3 18h.01M3 6h.01M8 12h13M8 18h13M8 6h13"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    grip: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    arrowUpDown: '<path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/>',
+    chevronsUpDown: '<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>',
+    sortAZ: '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="M20 8h-5"/><path d="M15 10V6.5a2.5 2.5 0 0 1 5 0V10"/><path d="M15 14h5l-5 6h5"/>',
   };
+  /** The wrapped tick: an empty ring, or a filled disc with a check. */
+  function wrapMark(on) {
+    return on
+      ? `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="currentColor"/><path d="m7.5 12.3 3 3 6-6.3" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+      : `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`;
+  }
   function icon(name, size = 18) {
     const solid = name === "more";
     return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="${solid ? "currentColor" : "none"}" stroke="${solid ? "none" : "currentColor"}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] || ""}</svg>`;
@@ -1782,6 +1909,8 @@
       html += renderHolidayDeleteModal();
     } else if (state.showHolidaySeasons && holidayModalsFree) {
       html += renderHolidaySeasonsModal();
+    } else if (state.holidayReorder && holidayModalsFree) {
+      html += renderHolidayReorderModal();
     }
 
     // Header
@@ -2076,7 +2205,9 @@
     const gifts = Holiday.giftCount(current);
     const returns = Holiday.returnCount(current);
     const people = current.recipients.length;
+    const wrapped = Holiday.wrappedCount(current);
     const parts = [`${gifts} gift${gifts === 1 ? "" : "s"}`];
+    if (gifts > 0) parts.push(wrapped >= gifts ? "all wrapped" : `${wrapped} wrapped`);
     if (returns > 0) parts.push(`${returns} return${returns === 1 ? "" : "s"}`);
     if (people > 0) parts.push(`${people} ${people === 1 ? "person" : "people"}`);
     return parts.join(" · ");
@@ -2131,7 +2262,13 @@
       const selected = picked && (form.recipientID ?? null) === (person.id ?? null);
       h += `<button class="choice${selected ? " selected" : ""}" data-holidaypick="${person.id === null ? "" : escapeHtml(person.id)}" aria-pressed="${selected ? "true" : "false"}"><span>${escapeHtml(person.emoji)} ${escapeHtml(person.name)}</span></button>`;
     });
-    h += `</div></div>
+    h += `</div></div>`;
+    // Beside the other facts about the gift, as on iOS, so it reads as one
+    // more thing about it rather than a setting.
+    if (!form.isReturn) {
+      h += `<label class="check-row"><input type="checkbox" id="holidayGiftWrapped" ${form.wrapped ? "checked" : ""}><span>Wrapped</span></label>`;
+    }
+    h += `
       <div class="help">${form.isReturn ? "Comes back off your holiday budget only." : "Counted against your holiday budget only."}${current.recipients.length === 0 ? " Add a person to track who each gift is for." : (picked ? "" : " Pick a person, or “" + Holiday.UNASSIGNED_LABEL + "”.")}</div>`;
     if (state.holidayFormError) h += `<div class="notice" role="alert">${escapeHtml(state.holidayFormError)}</div>`;
     h += `<div class="form-actions">
@@ -2212,8 +2349,9 @@
 
   function renderHolidayPeople() {
     const current = season();
-    const people = Holiday.recipientsInDisplayOrder(current);
-    let h = `<div class="section"><div class="section-head"><span class="section-title">People</span><span class="section-detail">${people.length}</span></div>`;
+    const people = Holiday.sortedRecipients(current, state.holidayPeopleSort);
+    // Nothing to order with fewer than two people.
+    let h = `<div class="section"><div class="section-head"><span class="section-title">People</span><span class="section-detail">${people.length}</span>${people.length > 1 ? renderPeopleSortMenu() : ""}</div>`;
     // Gated on the people list alone: requiring zero unassigned gifts too meant
     // logging one gift with nobody added flipped this to "People 0" and took
     // away the only instruction for adding people exactly when it was needed.
@@ -2225,6 +2363,30 @@
       h += renderHolidayPersonRow(person);
     });
     return h + `</div></div>`;
+  }
+
+  /** The header's sort control, in the shape iOS uses for it: the current
+   * choice as the label, a checkmarked list behind it, and the one action that
+   * changes the underlying order at the bottom. */
+  function renderPeopleSortMenu() {
+    const currentSort = Holiday.PEOPLE_SORTS.find(sort => sort.id === state.holidayPeopleSort) || Holiday.PEOPLE_SORTS[0];
+    const options = Holiday.PEOPLE_SORTS.map(sort => {
+      const on = sort.id === currentSort.id;
+      return `<button class="menu-item" role="menuitemradio" aria-checked="${on}" data-holidaysort="${sort.id}"><span class="menu-check">${on ? icon("check", 18) : ""}</span>${escapeHtml(sort.title)}</button>`;
+    }).join("");
+    return `<details class="menu sort-menu"><summary class="sort-btn" aria-label="Sort people: ${escapeHtml(currentSort.title)}">${escapeHtml(currentSort.title)} ${icon("chevronsUpDown", 14)}</summary>
+      <div class="menu-pop"><div class="menu-label">Sort people by</div>${options}<div class="menu-sep"></div>
+      <button class="menu-item" id="holidayEditOrder">${icon("arrowUpDown")} Edit order</button></div></details>`;
+  }
+
+  /** "2 of 3 wrapped", or "all wrapped" once there's nothing left to do. Beside
+   * a gift count "2 wrapped" reads cleanly; beside a money figure the total has
+   * to be said. Same wording as iOS. */
+  function wrapStatus(tally, besideCount) {
+    if (tally.gifts === 0) return "";
+    const done = tally.wrapped >= tally.gifts;
+    const text = done ? "all wrapped" : besideCount ? `${tally.wrapped} wrapped` : `${tally.wrapped} of ${tally.gifts} wrapped`;
+    return ` · <span class="wrap-status${done ? " done" : ""}">${text}</span>`;
   }
 
   function renderHolidayPersonRow(person) {
@@ -2250,7 +2412,7 @@
         <span class="avatar">${escapeHtml(person.emoji)}</span>
         <span class="row-text">
           <span class="row-title">${escapeHtml(person.name)}</span>
-          <span class="row-sub wrap${over ? " over" : ""}">${escapeHtml(sub)}</span>
+          <span class="row-sub wrap${over ? " over" : ""}">${escapeHtml(sub)}${wrapStatus(tally, planned == null)}</span>
           ${fraction === null ? "" : `<span class="mini-track"><span class="mini-fill${over ? " over" : ""}" style="width:${fraction*100}%"></span></span>`}
         </span>
         <span class="row-amount">${holidayMoney(tally.spentCents)}</span>
@@ -2272,7 +2434,7 @@
           <span class="avatar">🎁</span>
           <span class="row-text">
             <span class="row-title">${escapeHtml(Holiday.UNASSIGNED_LABEL)}</span>
-            <span class="row-sub">${tally.gifts} gift${tally.gifts === 1 ? "" : "s"}${tally.returns > 0 ? ` · ${tally.returns} return${tally.returns === 1 ? "" : "s"}` : ""}</span>
+            <span class="row-sub">${tally.gifts} gift${tally.gifts === 1 ? "" : "s"}${tally.returns > 0 ? ` · ${tally.returns} return${tally.returns === 1 ? "" : "s"}` : ""}${wrapStatus(tally, true)}</span>
           </span>
           <span class="row-amount">${holidayMoney(tally.spentCents)}</span>
           <span class="row-chevron">${icon("chevronRight", 18)}</span>
@@ -2324,8 +2486,16 @@
     if (purchase.isReturn) meta.push('<span class="tag-good">returned</span>');
     if (purchase.note) meta.push(escapeHtml(purchase.note));
     const kind = purchase.isReturn ? "return" : "gift";
+    const wrapped = purchase.isWrapped === true;
+    // Returns have nothing to wrap, so they keep an empty slot of the same
+    // width and the avatars still line up.
+    const wrap = purchase.isReturn
+      ? `<span class="wrap-check placeholder" aria-hidden="true"></span>`
+      : `<button class="wrap-check${wrapped ? " on" : ""}${state.holidayWrapPop === purchase.id ? " pop" : ""}" id="holidayWrap-${escapeHtml(purchase.id)}" data-holidaywrap="${escapeHtml(purchase.id)}" aria-pressed="${wrapped}" aria-label="Wrapped: ${escapeHtml(purchase.name)}">${wrapMark(wrapped)}</button>`;
+    const wrapItem = purchase.isReturn ? "" : `<button class="menu-item" data-holidaywrap="${escapeHtml(purchase.id)}">${icon(wrapped ? "gift" : "check")} ${wrapped ? "Mark as not wrapped" : "Mark as wrapped"}</button>`;
     return `<div class="row">
       <div class="row-main">
+        ${wrap}
         <div class="avatar">${purchase.isReturn ? "↩️" : escapeHtml(person ? person.emoji : "🎁")}</div>
         <div class="row-text">
           <div class="row-title">${escapeHtml(purchase.name)}</div>
@@ -2333,7 +2503,7 @@
         </div>
         <div class="row-amount${purchase.isReturn ? " good" : ""}">${purchase.isReturn ? "+" : "−"}${holidayMoney(purchase.amount)}</div>
       </div>
-      ${rowMenu(`Options for ${purchase.name}`, `<button class="menu-item" data-holidayeditgift="${escapeHtml(purchase.id)}">${icon("pencil")} Edit ${kind}</button><button class="menu-item danger" data-holidayremovegift="${escapeHtml(purchase.id)}">${icon("trash")} Remove ${kind}</button>`)}
+      ${rowMenu(`Options for ${purchase.name}`, `${wrapItem}<button class="menu-item" data-holidayeditgift="${escapeHtml(purchase.id)}">${icon("pencil")} Edit ${kind}</button><button class="menu-item danger" data-holidayremovegift="${escapeHtml(purchase.id)}">${icon("trash")} Remove ${kind}</button>`)}
     </div>`;
   }
 
@@ -2374,6 +2544,13 @@
       if (tally.returns > 0) parts.push(`${tally.returns} return${tally.returns === 1 ? "" : "s"}`);
       h += `<div class="hero-text">${tally.rows === 0 ? "No gifts yet." : parts.join(" · ") + " · no per-person target set"}</div>`;
     }
+    if (tally.gifts > 0) {
+      const all = tally.wrapped >= tally.gifts;
+      const text = all
+        ? (tally.gifts === 1 ? "Gift wrapped" : `All ${tally.gifts} gifts wrapped`)
+        : `${tally.wrapped} of ${tally.gifts} gift${tally.gifts === 1 ? "" : "s"} wrapped`;
+      h += `<div class="hero-text hero-wrap">${all ? icon("check", 16) : icon("gift", 16)} ${text}</div>`;
+    }
     h += `</div>`;
 
     if (!state.holidayForm) {
@@ -2400,6 +2577,114 @@
       h += `</div>`;
     }
     return h + `</div>`;
+  }
+
+  /** Arranges the People list by hand: drag handles always showing, Cancel to
+   * back out, Done to keep it — the shape iOS uses for the same job. Edits a
+   * list of ids in state, so Cancel genuinely changes nothing. */
+  function renderHolidayReorderModal() {
+    const current = season();
+    const listed = state.holidayReorder.filter(id => Holiday.findRecipient(current, id));
+    // Anyone who arrived while the sheet was open (a sync) goes last rather
+    // than vanishing from the order being saved.
+    Holiday.recipientsInDisplayOrder(current).forEach(person => { if (!listed.includes(person.id)) listed.push(person.id); });
+    state.holidayReorder = listed;
+    const rows = listed.map((id, index) => {
+      const person = Holiday.findRecipient(current, id);
+      return `<div class="reorder-row" data-reorderid="${escapeHtml(id)}">
+        <span class="avatar">${escapeHtml(person.emoji)}</span>
+        <span class="row-title">${escapeHtml(person.name)}</span>
+        <button class="reorder-handle" id="reorderHandle-${escapeHtml(id)}" data-reorderhandle="${escapeHtml(id)}" aria-label="Move ${escapeHtml(person.name)}, ${index + 1} of ${listed.length}. Drag, or use the arrow keys.">${icon("grip", 20)}</button>
+      </div>`;
+    }).join("");
+    return `<div class="modal-overlay"><div class="modal reorder-modal" role="dialog" aria-modal="true" aria-label="Edit order">
+      <div class="reorder-head">
+        <button class="link-btn" id="holidayReorderCancel">Cancel</button>
+        <div class="modal-title">Edit order</div>
+        <button class="link-btn strong" id="holidayReorderDone">Done</button>
+      </div>
+      <div class="reorder-list" id="holidayReorderList">${rows}</div>
+      <div class="reorder-foot">
+        <div class="settings-help">Drag to set the order people appear in. “My order” always shows the list this way.</div>
+        <button class="btn btn-small" id="holidayReorderAZ">${icon("sortAZ", 16)} A to Z</button>
+      </div>
+    </div></div>`;
+  }
+
+  /**
+   * Drag to reorder with a pointer — finger, pen or mouse. The row follows the
+   * finger and its neighbours slide out of the way, rather than the list
+   * re-rendering under the finger; the order is read back from the DOM when
+   * the drag ends, and only then does state change.
+   */
+  function bindReorderDrag(list) {
+    list.querySelectorAll("[data-reorderhandle]").forEach(handle => {
+      handle.addEventListener("keydown", e => {
+        if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+        e.preventDefault();
+        moveHolidayReorder(handle.dataset.reorderhandle, e.key === "ArrowUp" ? -1 : 1);
+      });
+      handle.addEventListener("pointerdown", e => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        const row = handle.closest(".reorder-row");
+        const scroller = list.closest(".modal");
+        try { handle.setPointerCapture(e.pointerId); } catch {}
+        const grab = e.clientY - row.getBoundingClientRect().top;
+        let lastY = e.clientY;
+        row.classList.add("dragging");
+
+        const slide = (el, update) => {
+          const before = el.getBoundingClientRect().top;
+          update();
+          const after = el.getBoundingClientRect().top;
+          el.style.transition = "none";
+          el.style.transform = `translateY(${before - after}px)`;
+          el.getBoundingClientRect();
+          el.style.transition = "transform .18s ease";
+          el.style.transform = "";
+        };
+        const follow = () => {
+          row.style.transform = "";
+          const natural = row.getBoundingClientRect().top;
+          row.style.transform = `translateY(${lastY - grab - natural}px)`;
+        };
+        const onMove = ev => {
+          lastY = ev.clientY;
+          if (scroller) {
+            const box = scroller.getBoundingClientRect();
+            if (lastY < box.top + 48) scroller.scrollTop -= 10;
+            else if (lastY > box.bottom - 48) scroller.scrollTop += 10;
+          }
+          const centre = lastY - grab + row.offsetHeight / 2;
+          let prev = row.previousElementSibling;
+          while (prev && centre < prev.getBoundingClientRect().top + prev.offsetHeight / 2) {
+            const target = prev;
+            slide(target, () => list.insertBefore(row, target));
+            prev = row.previousElementSibling;
+          }
+          let next = row.nextElementSibling;
+          while (next && centre > next.getBoundingClientRect().top + next.offsetHeight / 2) {
+            const target = next;
+            slide(target, () => list.insertBefore(target, row));
+            next = row.nextElementSibling;
+          }
+          follow();
+        };
+        const onEnd = () => {
+          handle.removeEventListener("pointermove", onMove);
+          handle.removeEventListener("pointerup", onEnd);
+          handle.removeEventListener("pointercancel", onEnd);
+          row.classList.remove("dragging");
+          row.style.transform = "";
+          state.holidayReorder = [...list.querySelectorAll("[data-reorderid]")].map(el => el.dataset.reorderid);
+          render();
+        };
+        handle.addEventListener("pointermove", onMove);
+        handle.addEventListener("pointerup", onEnd);
+        handle.addEventListener("pointercancel", onEnd);
+      });
+    });
   }
 
   function renderHolidaySeasonsModal() {
@@ -2961,6 +3246,19 @@
     document.getElementById("holidayGiftNote")?.addEventListener("input", e => { state.holidayForm.note = e.target.value; });
     document.getElementById("holidayGiftDate")?.addEventListener("input", e => { state.holidayForm.date = e.target.value; });
     document.getElementById("holidayGiftSave")?.addEventListener("click", saveHolidayGift);
+    document.getElementById("holidayGiftWrapped")?.addEventListener("change", e => { state.holidayForm.wrapped = e.target.checked; });
+    document.querySelectorAll("[data-holidaywrap]").forEach(btn => btn.addEventListener("click", () => toggleHolidayWrapped(btn.dataset.holidaywrap)));
+    document.querySelectorAll("[data-holidaysort]").forEach(btn => btn.addEventListener("click", () => {
+      setPeopleSort(btn.dataset.holidaysort); render();
+    }));
+    document.getElementById("holidayEditOrder")?.addEventListener("click", openHolidayReorder);
+    document.getElementById("holidayReorderCancel")?.addEventListener("click", () => { state.holidayReorder = null; render(); });
+    document.getElementById("holidayReorderDone")?.addEventListener("click", saveHolidayReorder);
+    document.getElementById("holidayReorderAZ")?.addEventListener("click", () => {
+      state.holidayReorder = Holiday.idsByName(season(), state.holidayReorder || []); render();
+    });
+    const reorderList = document.getElementById("holidayReorderList");
+    if (reorderList) bindReorderDrag(reorderList);
     document.querySelectorAll("[data-holidaypick]").forEach(btn => btn.addEventListener("click", () => {
       state.holidayForm.recipientID = btn.dataset.holidaypick || null;
       state.holidayForm.recipientChosen = true;

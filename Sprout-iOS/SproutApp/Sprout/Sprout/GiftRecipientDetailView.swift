@@ -143,6 +143,21 @@ struct GiftRecipientDetailView: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(Color.white.opacity(0.85))
             }
+
+            if tally.gifts > 0 {
+                let allWrapped = tally.wrapped >= tally.gifts
+                Label {
+                    Text(allWrapped
+                         ? (tally.gifts == 1 ? "Gift wrapped" : "All \(tally.gifts) gifts wrapped")
+                         : "\(tally.wrapped) of \(tally.gifts) gift\(tally.gifts == 1 ? "" : "s") wrapped")
+                        .contentTransition(.numericText())
+                } icon: {
+                    Image(systemName: allWrapped ? "checkmark.circle.fill" : "gift")
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color.white.opacity(allWrapped ? 0.95 : 0.85))
+            }
         }
         .padding(20)
         .background(AppSection.holiday.heroGradient, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -185,6 +200,12 @@ struct GiftRecipientDetailView: View {
                         // The heading already names who this list is for.
                         recipientName: nil,
                         emoji: store.holidayRecipient(with: purchase.recipientID)?.emoji ?? "🎁",
+                        onToggleWrapped: {
+                            HapticFeedback.light()
+                            withAnimation(.snappy(duration: 0.25)) {
+                                store.setHolidayPurchaseWrapped(purchase, !purchase.isWrapped)
+                            }
+                        },
                         onEdit: { router.present(.editGift(purchase)) },
                         onRemove: { router.confirm(.removeGift(purchase)) }
                     )

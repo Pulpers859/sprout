@@ -28,6 +28,19 @@ export const RECIPIENT_EMOJI_OPTIONS = [
 ];
 
 const MAX_CENTS = 100_000_000_000_000;
+
+/** Anything outside this is damage, not a position a drag could produce.
+ * Same bound as `GiftRecipient.sortOrderRange` on iOS. */
+const MAX_SORT_ORDER = 10_000;
+
+/** How the People list can be ordered. A viewing preference kept per device;
+ * the hand-arranged order ("My order") is data and travels with the season. */
+export const PEOPLE_SORTS = [
+  { id: 'myOrder', title: 'My order' },
+  { id: 'name', title: 'Name' },
+  { id: 'mostSpent', title: 'Most spent' },
+  { id: 'toWrap', title: 'Still to wrap' },
+];
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /**
@@ -160,13 +173,20 @@ export function recipientTally(season, recipientId) {
   let spentCents = 0;
   let gifts = 0;
   let returns = 0;
+  let wrapped = 0;
   for (const row of season?.purchases || []) {
     if ((row.recipientID ?? null) !== target) continue;
     const amount = clampCents(row.amount);
     spentCents = clampCents(spentCents + (row.isReturn ? -amount : amount));
-    if (row.isReturn) returns += 1; else gifts += 1;
+    if (row.isReturn) returns += 1;
+    else { gifts += 1; if (row.isWrapped === true) wrapped += 1; }
   }
-  return { spentCents, gifts, returns, rows: gifts + returns };
+  return { spentCents, gifts, returns, rows: gifts + returns, wrapped, unwrapped: Math.max(gifts - wrapped, 0) };
+}
+
+/** Gifts already wrapped. Returns are never counted. */
+export function wrappedCount(season) {
+  return (season?.purchases || []).reduce((n, row) => n + (!row.isReturn && row.isWrapped === true ? 1 : 0), 0);
 }
 
 export function hasPerPersonTargets(season) {
@@ -252,10 +272,17 @@ export function findRecipient(season, recipientId) {
   return (season?.recipients || []).find(person => person.id === recipientId) || null;
 }
 
-/** Added order, with the name breaking ties so a file whose timestamps were
- * lost still renders deterministically. */
+const hasPosition = person => Number.isInteger(person?.sortOrder);
+
+/** The user's own order: anyone placed by hand first, in that order, then
+ * everyone else in the order they were added. Until the list is arranged by
+ * hand nobody has a position, so this is exactly the added order. The name
+ * breaks remaining ties so a file whose timestamps were lost still renders
+ * deterministically. Same rule as `recipientsInDisplayOrder` on iOS. */
 export function recipientsInDisplayOrder(season) {
   return [...(season?.recipients || [])].sort((a, b) => {
+    if (hasPosition(a) && hasPosition(b) && a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+    if (hasPosition(a) !== hasPosition(b)) return hasPosition(a) ? -1 : 1;
     const left = Date.parse(a.createdAt);
     const right = Date.parse(b.createdAt);
     const lhs = Number.isFinite(left) ? left : 0;
@@ -263,6 +290,73 @@ export function recipientsInDisplayOrder(season) {
     if (lhs === rhs) return String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' });
     return lhs - rhs;
   });
+}
+
+/** Where a newly added person goes: last, once the list has been arranged by
+ * hand, and no position at all (so added order) until then. */
+export function nextSortOrder(season) {
+  const positions = (season?.recipients || []).filter(hasPosition).map(person => person.sortOrder);
+  return positions.length ? Math.min(Math.max(...positions) + 1, MAX_SORT_ORDER) : null;
+}
+
+const compareNames = (a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true, sensitivity: 'base' });
+
+/**
+ * The People list in the order asked for. Every ordering falls back to the
+ * user's own order on a tie, so switching between them never shuffles people
+ * who compare equal.
+ */
+export function sortedRecipients(season, mode = 'myOrder') {
+  const mine = recipientsInDisplayOrder(season);
+  if (mode === 'myOrder' || !PEOPLE_SORTS.some(sort => sort.id === mode)) return mine;
+  const tallies = new Map(mine.map(person => [person.id, recipientTally(season, person.id)]));
+  return mine
+    .map((person, index) => ({ person, index }))
+    .sort((a, b) => {
+      let delta = 0;
+      if (mode === 'name') delta = compareNames(a.person, b.person);
+      else if (mode === 'mostSpent') delta = tallies.get(b.person.id).spentCents - tallies.get(a.person.id).spentCents;
+      else if (mode === 'toWrap') delta = tallies.get(b.person.id).unwrapped - tallies.get(a.person.id).unwrapped;
+      return delta !== 0 ? delta : a.index - b.index;
+    })
+    .map(item => item.person);
+}
+
+/** `ids` sorted A to Z by the names they belong to, for the Edit order sheet. */
+export function idsByName(season, ids) {
+  const byId = new Map((season?.recipients || []).map(person => [person.id, person]));
+  return [...ids].sort((a, b) => compareNames(byId.get(a) || {}, byId.get(b) || {}));
+}
+
+/**
+ * Saves a hand-arranged order. Everyone gets a position, so the order no longer
+ * depends on when people were added; anyone missing from `ids` keeps their
+ * place after the people who were listed, and unknown ids are ignored.
+ * Returns `null` when nothing would change, so an untouched Done saves nothing.
+ */
+export function reorderRecipients(season, ids) {
+  const current = recipientsInDisplayOrder(season).map(person => person.id);
+  const known = new Set(current);
+  const ordered = [];
+  for (const id of [...(Array.isArray(ids) ? ids : []), ...current]) {
+    if (known.has(id) && !ordered.includes(id)) ordered.push(id);
+  }
+  if (ordered.every((id, index) => id === current[index])) return null;
+  const position = new Map(ordered.map((id, index) => [id, index]));
+  return {
+    ...season,
+    recipients: (season?.recipients || []).map(person => ({ ...person, sortOrder: position.get(person.id) })),
+  };
+}
+
+/** Moves one entry of a list, for drag and keyboard reordering. */
+export function moveItem(list, from, to) {
+  const next = [...list];
+  if (from < 0 || from >= next.length) return next;
+  const target = Math.max(0, Math.min(next.length - 1, to));
+  const [item] = next.splice(from, 1);
+  next.splice(target, 0, item);
+  return next;
 }
 
 export function unassignedRowCount(season) {
@@ -280,6 +374,9 @@ export function seasonIsEmpty(season) {
 const sameRecipient = (a, b) =>
   a.name === b.name && a.emoji === b.emoji && (a.plannedAmount ?? null) === (b.plannedAmount ?? null);
 
+// `isWrapped` is deliberately left out, as on iOS: two copies of one gift
+// that differ only in whether it was wrapped are still one gift, and treating
+// them as two would count its money twice. The tick is kept if either had it.
 const samePurchase = (a, b) =>
   (a.recipientID ?? null) === (b.recipientID ?? null)
   && a.name === b.name && a.amount === b.amount && a.note === b.note
@@ -332,7 +429,14 @@ export function normalizeSeason(season, now = new Date()) {
       // A person with no usable stamp is treated as having joined when the
       // season did, rather than in year 1 AD, so the display order is stable.
       createdAt: usableStart(raw.createdAt) ?? startedAt,
+      // A position from a drag, or none. Anything else is damage and would
+      // otherwise pin someone to the top of the list for good.
+      sortOrder: Number.isInteger(raw.sortOrder) && raw.sortOrder >= 0 && raw.sortOrder <= MAX_SORT_ORDER
+        ? raw.sortOrder
+        : null,
     };
+    // Absent rather than null when unset, which is how iOS writes it.
+    if (person.sortOrder === null) delete person.sortOrder;
     const existing = byRecipientId.get(person.id);
     if (existing) {
       if (sameRecipient(existing, person)) continue;
@@ -365,10 +469,15 @@ export function normalizeSeason(season, now = new Date()) {
       note: String(raw.note ?? '').trim(),
       date: isoSeconds(raw.date) ?? startedAt,
       isReturn: raw.isReturn === true,
+      // Returns are money coming back, not something to wrap.
+      isWrapped: raw.isReturn !== true && raw.isWrapped === true,
     };
     const existing = byPurchaseId.get(gift.id);
     if (existing) {
-      if (samePurchase(existing, gift)) continue;
+      if (samePurchase(existing, gift)) {
+        if (gift.isWrapped) existing.isWrapped = true;
+        continue;
+      }
       gift.id = newId();
     }
     byPurchaseId.set(gift.id, gift);

@@ -141,7 +141,7 @@ const holidayFixture = () => ({
   id: 'a1b2c3d4-0000-0000-0000-000000000001', label: 'Holiday 2026', budget: 60000,
   startedAt: '2026-10-31T12:00:00Z', closedAt: null,
   recipients: [{ id: 'a1b2c3d4-0000-0000-0000-000000000002', name: 'Mom', emoji: '🎁', plannedAmount: 20000, createdAt: '2026-10-31T12:00:00Z' }],
-  purchases: [{ id: 'a1b2c3d4-0000-0000-0000-000000000003', recipientID: 'a1b2c3d4-0000-0000-0000-000000000002', name: 'Scarf', amount: 4000, note: '', date: '2026-11-02T12:00:00Z', isReturn: false }],
+  purchases: [{ id: 'a1b2c3d4-0000-0000-0000-000000000003', recipientID: 'a1b2c3d4-0000-0000-0000-000000000002', name: 'Scarf', amount: 4000, note: '', date: '2026-11-02T12:00:00Z', isReturn: false, isWrapped: false }],
 });
 
 test('holiday timestamps are written in the only form iOS can decode', () => {
@@ -264,4 +264,26 @@ test('a nameless holiday row is reported, not silently dropped with its money', 
     },
   });
   assert.ok(warnings.some(w => /name is missing/.test(w)), warnings.join(' | '));
+});
+
+test('wrapped ticks and a hand-set order cross between iOS and web, and older files read cleanly', () => {
+  const holidaySeason = {
+    ...holidayFixture(),
+    recipients: [
+      { ...holidayFixture().recipients[0], sortOrder: 1 },
+      { id: 'a1b2c3d4-0000-0000-0000-000000000005', name: 'Dad', emoji: '🎁', plannedAmount: null, createdAt: '2026-11-01T12:00:00Z', sortOrder: 0 },
+    ],
+    purchases: [{ ...holidayFixture().purchases[0], isWrapped: true }],
+  };
+  const portable = exportBackup({ ...fixture(), holidaySeason });
+  assert.equal(portable.holidaySeason.purchases[0].isWrapped, true);
+  assert.deepEqual(portable.holidaySeason.recipients.map(person => person.sortOrder), [1, 0]);
+
+  // A file from before either existed: nothing wrapped, no positions, and no
+  // `sortOrder: null` written where iOS would write nothing.
+  const old = holidayFixture();
+  delete old.purchases[0].isWrapped;
+  const { snapshot } = normalizeSnapshot({ ...fixture(), holidaySeason: old }, { strict: true });
+  assert.equal(snapshot.holidaySeason.purchases[0].isWrapped, false);
+  assert.equal('sortOrder' in snapshot.holidaySeason.recipients[0], false);
 });

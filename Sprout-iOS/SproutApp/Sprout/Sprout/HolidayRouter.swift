@@ -20,6 +20,7 @@ final class HolidayRouter: ObservableObject {
         case renameSeason
         case startNewSeason
         case seasonHistory
+        case reorderPeople
 
         var id: String {
             switch self {
@@ -47,6 +48,8 @@ final class HolidayRouter: ObservableObject {
                 return "startNewSeason"
             case .seasonHistory:
                 return "seasonHistory"
+            case .reorderPeople:
+                return "reorderPeople"
             }
         }
     }
