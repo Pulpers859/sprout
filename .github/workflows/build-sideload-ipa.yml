@@ -66,11 +66,14 @@ jobs:
             ls -R "$archive/Products" >&2 || true
             exit 1
           fi
+          # Numbered, so each download lands as its own file. Every build used
+          # to be "Sprout.ipa", which the phone saves as "Sprout.ipa 2", "3"...
+          ipa="Sprout_${{ github.run_number }}.ipa"
           mkdir -p out/Payload
           cp -R "$app" out/Payload/
-          (cd out && zip -qry "Sprout.ipa" Payload)
+          (cd out && zip -qry "$ipa" Payload)
           rm -rf out/Payload
-          echo "Built out/Sprout.ipa ($(du -h out/Sprout.ipa | cut -f1))"
+          echo "Built out/$ipa ($(du -h "out/$ipa" | cut -f1))"
 
       # Artifacts can only be downloaded as a zip from a signed-in desktop
       # browser. A release asset has a plain link Safari on the phone can
@@ -83,11 +86,12 @@ jobs:
           set -euo pipefail
           tag="sideload-${{ github.run_number }}"
           gh release delete "$tag" --yes --cleanup-tag 2>/dev/null || true
-          gh release create "$tag" 'out/Sprout.ipa' \
+          ipa="Sprout_${{ github.run_number }}.ipa"
+          gh release create "$tag" "out/$ipa" \
             --title "Sprout sideload build ${{ github.run_number }}" \
             --notes "Unsigned build of ${{ github.sha }} for signing with Signulous." \
             --prerelease
-          url="${{ github.server_url }}/${{ github.repository }}/releases/download/$tag/Sprout.ipa"
+          url="${{ github.server_url }}/${{ github.repository }}/releases/download/$tag/$ipa"
           echo "IPA_URL=$url" >> "$GITHUB_ENV"
           echo "Direct link: $url"
 

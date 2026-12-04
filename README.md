@@ -147,7 +147,7 @@ cable, TestFlight and CI artifacts are all useless for this.
 1. Push to `main`.
 2. Run `.github/workflows/build-sideload-ipa.yml` (manual, no inputs).
 3. Hand over the release link it prints:
-   `https://github.com/Pulpers859/sprout/releases/download/sideload-<N>/Sprout.ipa`
+   `https://github.com/Pulpers859/sprout/releases/download/sideload-<N>/Sprout_<N>.ipa`
    (`<N>` is the run number).
 4. Open it in Safari on the phone, give it to Signulous, install.
 
