@@ -4,10 +4,11 @@ import SwiftUI
 /// tracker, which is not a monthly budget at all.
 struct SectionPickerView: View {
     @Binding var selection: AppSection
+    @AppStorage(AppSection.holidayVisibleKey) private var showsHoliday = true
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(AppSection.allCases) { section in
+            ForEach(AppSection.visible(showingHoliday: showsHoliday)) { section in
                 Button {
                     withAnimation(.snappy(duration: 0.25)) {
                         selection = section

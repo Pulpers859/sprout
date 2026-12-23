@@ -16,6 +16,7 @@ struct ContentView: View {
     /// Shared with the Holiday tab's sort menu. A saved hand order switches the
     /// list back to it, or the order just arranged would be hidden by a sort.
     @AppStorage("holidayPeopleSort") private var holidayPeopleSort: HolidayPeopleSort = .myOrder
+    @AppStorage(AppSection.holidayVisibleKey) private var showsHoliday = true
     @State private var successToastToken = UUID()
     /// Driven by a path so switching tabs can clear it. Without that, a
     /// quick-add Shortcut that moves the app to Grocery left the user on a
@@ -215,6 +216,19 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
             quickEntryCoordinator.consumePendingRequestIfNeeded()
         }
+        .onChange(of: showsHoliday) { _, isShown in
+            guard !isShown else { return }
+            // Hidden from the Holiday tab itself: move off it, and say where
+            // it comes back from. From Settings the switch says so already.
+            if store.activeSection == .holiday {
+                withAnimation(.snappy(duration: 0.25)) {
+                    store.activeSection = .personal
+                }
+            }
+            if !isShowingSettings {
+                showSuccessToast("Holiday hidden. Turn on in Settings.")
+            }
+        }
         .onChange(of: store.activeSection) { _, _ in
             // A pushed holiday screen must not survive a tab change, and the
             // store-level calendar selection must not survive it either — it
@@ -322,7 +336,12 @@ struct ContentView: View {
             store.needsMonthResetPrompt = false
         }
 
-        store.activeSection = request.section
+        // A holiday quick add still opens the gift sheet while the tab is
+        // hidden — the user asked for it by name — but over the tab they are
+        // on, rather than switching to one they chose to hide.
+        if request.section != .holiday || showsHoliday {
+            store.activeSection = request.section
+        }
 
         if request.section == .holiday {
             holidayRouter.present(.addGift(recipient: .unspecified, isReturn: false))

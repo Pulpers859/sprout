@@ -11,6 +11,7 @@ struct HolidayDashboardView: View {
     /// A viewing preference, so it lives on the device rather than in the
     /// season. The hand-arranged order it falls back to is data.
     @AppStorage("holidayPeopleSort") private var peopleSort: HolidayPeopleSort = .myOrder
+    @AppStorage(AppSection.holidayVisibleKey) private var showsHoliday = true
 
     var body: some View {
         ScrollView {
@@ -31,6 +32,13 @@ struct HolidayDashboardView: View {
                     }
                     Button("Past seasons", systemImage: "clock.arrow.circlepath") {
                         router.present(.seasonHistory)
+                    }
+                    Divider()
+                    // Where someone finishing with the season will look for it.
+                    // The same switch is in Settings, which is where it comes
+                    // back from.
+                    Button("Hide Holiday tab", systemImage: "eye.slash") {
+                        showsHoliday = false
                     }
                 }
 

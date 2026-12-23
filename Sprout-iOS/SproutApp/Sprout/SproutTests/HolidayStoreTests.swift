@@ -1620,4 +1620,14 @@ struct HolidayStoreTests {
         #expect(restored.holidayRecipients.map(\.id) == [ann.id, bo.id])
         #expect(restored.holidaySeason.recipients.allSatisfy { $0.sortOrder == nil })
     }
+
+    // MARK: - Hiding the tab
+
+    @Test func hidingTheHolidayTabOnlyChangesWhatThePickerOffers() {
+        #expect(AppSection.visible(showingHoliday: true) == [.personal, .grocery, .holiday])
+        #expect(AppSection.visible(showingHoliday: false) == [.personal, .grocery])
+        // Hiding is a viewing choice stored outside the ledger, so nothing in
+        // the snapshot (and therefore nothing in a backup) depends on it.
+        #expect(AppSection.holidayVisibleKey == "showHolidaySection")
+    }
 }

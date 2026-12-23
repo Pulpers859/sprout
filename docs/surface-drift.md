@@ -361,6 +361,16 @@ rather than described as aligned.
   is set, editing someone keeps their place, and the order carries into a new
   season when people are carried.
 
+- **Holiday tab on/off (2026-12-23).** A "Holiday tab" switch in Settings
+  (under Tabs) and "Hide Holiday tab" in the Holiday "…" menu, on both. It is a
+  per-device viewing choice (`@AppStorage("showHolidaySection")` /
+  `localStorage` `sprout:showHolidaySection`), stored outside the ledger, so it
+  is not in backups and is not synced between web devices. Hiding deletes
+  nothing and moves you off the tab; from the menu a toast says where it comes
+  back. iOS only: a holiday quick add (Shortcut or link) still opens the gift
+  sheet while the tab is hidden, over the current tab. Web has no quick-add
+  route, so there is nothing to match.
+
 ## Verification
 
 Run the Node regression command in `README.md`. It exercises the pure modules

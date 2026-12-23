@@ -15,6 +15,16 @@ enum AppSection: String, Codable, Hashable, Identifiable, CaseIterable {
 
     var id: String { rawValue }
 
+    /// `UserDefaults` key for whether the Holiday tab is shown. A per-device
+    /// viewing choice, like the People sort: hiding the tab removes nothing,
+    /// and every gift, person and past season is still saved and backed up.
+    static let holidayVisibleKey = "showHolidaySection"
+
+    /// The sections the picker offers.
+    static func visible(showingHoliday: Bool) -> [AppSection] {
+        showingHoliday ? allCases : allCases.filter { $0 != .holiday }
+    }
+
     init(budgetTab: BudgetTab) {
         switch budgetTab {
         case .personal:

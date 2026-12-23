@@ -901,7 +901,37 @@ test('Edit order saves on Done, changes nothing on Cancel, and keeps a person\'s
   h.run(`startHolidayPersonForm(); state.holidayForm.name='Di'; saveHolidayPerson()`);
   assert.deepEqual(names(), ['Cy', 'Ann', 'Bob', 'Di']);
 
-  // The sort choice is remembered on this device.
+  // The sort choice is remembered on this device, across a reload.
   h.run(`setPeopleSort('mostSpent')`);
   assert.equal(h.storage.get('sprout:holidayPeopleSort'), 'mostSpent');
+  const reloaded = harness(h.storage); await reloaded.login();
+  assert.equal(reloaded.value('state.holidayPeopleSort'), 'mostSpent');
+});
+
+test('hiding the Holiday tab moves off it, keeps every gift, and is remembered on this device', async () => {
+  const h = harness(); await h.login();
+  h.run(`switchSection('holiday'); startHolidayGiftForm({ recipientID: null }); state.holidayForm.name='Scarf'; state.holidayForm.amount='40'; saveHolidayGift()`);
+  assert.match(h.app.innerHTML, /data-tab="holiday"/);
+
+  h.run(`setShowHoliday(false, { fromMenu: true })`);
+  assert.equal(h.value('state.activeSection'), 'personal');
+  assert.doesNotMatch(h.app.innerHTML, /data-tab="holiday"/);
+  assert.equal(h.value('state.lastToast'), 'Holiday hidden. Turn on in Settings.');
+  assert.equal(h.storage.get('sprout:showHolidaySection'), '0');
+  // Nothing is deleted, and nothing about it rides in the saved ledger.
+  assert.equal(h.value('state.holidaySeason.purchases.length'), 1);
+  // The tab can't be reached while hidden.
+  h.run(`switchSection('holiday')`);
+  assert.equal(h.value('state.activeSection'), 'personal');
+
+  // A fresh load on this device keeps it hidden.
+  const again = harness(h.storage); await again.login();
+  assert.equal(again.value('state.showHoliday'), false);
+  assert.doesNotMatch(again.app.innerHTML, /data-tab="holiday"/);
+
+  again.run(`setShowHoliday(true)`);
+  assert.match(again.app.innerHTML, /data-tab="holiday"/);
+  again.run(`switchSection('holiday')`);
+  assert.equal(again.value('state.activeSection'), 'holiday');
+  assert.equal(again.value('state.holidaySeason.purchases.length'), 1);
 });

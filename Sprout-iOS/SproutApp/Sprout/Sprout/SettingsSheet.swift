@@ -14,10 +14,37 @@ struct SettingsSheet: View {
     @State private var exportDocument: SproutBackupDocument?
     @State private var statusMessage: SettingsStatusMessage?
     @State private var pendingImport: PendingBackupImport?
+    @AppStorage(AppSection.holidayVisibleKey) private var showsHoliday = true
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Toggle(isOn: $showsHoliday.animation(.snappy(duration: 0.25))) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "gift")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.white)
+                                .frame(width: 32, height: 32)
+                                .background(Color.sproutBerry, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Holiday Tab")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(Color.sproutText)
+                                Text(showsHoliday ? "Shown beside Personal and Grocery" : "Hidden \u{2014} nothing is deleted")
+                                    .font(.footnote)
+                                    .foregroundStyle(Color.sproutTextMuted)
+                            }
+                        }
+                    }
+                    .tint(Color.sproutBerryDark)
+                } header: {
+                    Text("Tabs")
+                } footer: {
+                    Text("Hiding the Holiday tab keeps every gift, person and past season. They stay in your backups and come back when you turn it on.")
+                }
+
                 Section {
                     Button {
                         isShowingCategorySettings = true
