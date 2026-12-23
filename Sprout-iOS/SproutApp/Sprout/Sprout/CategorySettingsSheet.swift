@@ -13,8 +13,6 @@ struct CategorySettingsSheet: View {
                     }
                 } header: {
                     Text("Personal spending")
-                } footer: {
-                    Text("Tap an icon to change it. Categories are available when adding personal expenses.")
                 }
 
                 if store.categories(for: .personal).count < 10 {
@@ -137,10 +135,6 @@ private struct EmojiPickerSheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 18) {
-                Text("Switch to the emoji keyboard, search for an icon, and enter one emoji.")
-                    .font(.subheadline)
-                    .foregroundStyle(Color.sproutTextSecondary)
-
                 HStack(spacing: 12) {
                     TextField("Emoji", text: $customEmoji)
                         .font(.system(size: 36))

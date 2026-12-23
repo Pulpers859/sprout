@@ -2757,9 +2757,9 @@
     let h = `<div class="modal-overlay"><div class="modal" role="dialog" aria-modal="true" aria-label="Past holiday seasons">
       <div class="modal-title">Past seasons</div>`;
     if (history.length === 0) {
-      h += `<div class="modal-text">When you start a new holiday season, Sprout keeps the one you closed here for reference.</div>`;
+      h += `<div class="modal-text">No past seasons yet</div>`;
     } else {
-      h += `<div class="modal-text">A past season can be opened or deleted, but not edited. Sprout keeps your ${Holiday.HISTORY_LIMIT} most recent.</div><div class="list">`;
+      h += `<div class="list">`;
       history.forEach(past => {
         const spent = Holiday.seasonSpentCents(past);
         const gifts = Holiday.giftCount(past);
@@ -2900,26 +2900,22 @@
         <div class="settings-section-label">Tabs</div>
         <label class="switch-row">
           <span class="switch-icon">${icon("gift", 18)}</span>
-          <span class="switch-text"><span class="switch-title">Holiday tab</span><span class="switch-sub">${state.showHoliday ? "Shown beside Personal and Grocery" : "Hidden — nothing is deleted"}</span></span>
+          <span class="switch-text"><span class="switch-title">Holiday tab</span></span>
           <input type="checkbox" class="switch" role="switch" id="showHolidayToggle" aria-label="Show the Holiday tab" ${state.showHoliday ? "checked" : ""}>
         </label>
-        <div class="settings-help">Hiding the Holiday tab keeps every gift, person and past season. They stay in your backups and come back when you turn it on.</div>
         <div class="settings-section-label">Backup and recovery</div>
-        <div class="settings-help">Export a portable backup for web or iOS. Import replaces this account's data after confirmation. Native iOS data is transferred by backup; it is not linked to this Google account.</div>
         <div class="form-actions"><button class="btn" id="exportBackup">Export backup</button><label class="btn file-btn">Import backup<input type="file" id="importBackup" accept=".json,application/json" aria-label="Import backup"></label></div>
         ${state.canUndoImport ? `<button class="btn" id="undoImport">Undo last import</button>` : ""}
         <div class="settings-section-label">Recurring transactions</div>
-        <div class="settings-help">Runs when Sprout is open. Removing a rule stops future entries; existing transactions stay.</div>
         ${state.recurringRules.length ? ["personal", "grocery"].map(type => {
           const rules = sortedRecurringRules(type);
           if (!rules.length) return "";
           return `<div class="rule-group-label">${type === "grocery" ? "Grocery" : "Personal"}</div>` + rules.map(rule => `<div class="rule-card"><strong>${escapeHtml(rule.emoji)} ${escapeHtml(rule.name)}</strong><div class="settings-help">${rule.isRefund ? "Payment" : "Expense"} ${fmtCurrency(rule.amount)} · ${escapeHtml(rule.frequency)} · Next ${fmtDate(rule.nextOccurrenceDate)}</div><button class="btn btn-small" data-removerule="${escapeHtml(rule.id)}">Stop repeating</button></div>`).join("");
-        }).join("") : `<div class="history-empty">No recurring entries. Add one from the transaction form.</div>`}
-        <div class="settings-section-label">Recent months</div>
-        <div class="settings-help">Reference your recent closed months without mixing them into your current budget.</div>`;
+        }).join("") : `<div class="history-empty">No recurring entries</div>`}
+        <div class="settings-section-label">Recent months</div>`;
 
     if (state.monthHistory.length === 0) {
-      h += `<div class="history-empty">Closed months will appear here after you choose Reset Fresh or Carry Over at month rollover.</div>`;
+      h += `<div class="history-empty">No closed months yet</div>`;
     } else {
       h += `<div class="history-list">`;
       state.monthHistory.forEach(month => {
@@ -2952,7 +2948,6 @@
     }
 
     h += `<div class="settings-section-label">Personal expense categories</div>
-        <div class="settings-help">Choose clean labels and icons so quick entry stays easy to scan.</div>
         <div class="cat-list">`;
 
     state.personalCategories.forEach((cat, i) => {
@@ -3008,7 +3003,7 @@
         </div>`;
 
       if (transactions.length === 0) {
-        h += `<div class="history-empty">No ${section.title.toLowerCase()} transactions were saved for this month.</div>`;
+        h += `<div class="history-empty">No ${section.title.toLowerCase()} transactions</div>`;
       } else {
         h += `<div class="history-tx-list">`;
         transactions.forEach(t => {

@@ -15,19 +15,11 @@ struct HolidaySeasonsSheet: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 if store.holidaySeasonHistory.isEmpty {
-                    ContentUnavailableView(
-                        "No past seasons yet",
-                        systemImage: "gift",
-                        description: Text("When you start a new holiday season, Sprout keeps the one you closed here for reference.")
-                    )
+                    ContentUnavailableView("No past seasons yet", systemImage: "gift")
                     .padding(.top, 60)
                     .padding(.horizontal, 20)
                 } else {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text("A past season can be opened or deleted, but not edited. Sprout keeps your \(BudgetStore.holidaySeasonHistoryLimit) most recent.")
-                            .font(.subheadline)
-                            .foregroundStyle(Color.sproutTextSecondary)
-
                         ForEach(store.holidaySeasonHistory) { season in
                             Button {
                                 selectedSeason = season
@@ -149,10 +141,6 @@ private struct ArchivedSeasonDetailView: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
                     header
-
-                    Text("A read-only snapshot of the season you closed out.")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.sproutTextSecondary)
 
                     peopleBreakdown
 

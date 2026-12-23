@@ -28,21 +28,14 @@ struct SettingsSheet: View {
                                 .frame(width: 32, height: 32)
                                 .background(Color.sproutBerry, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Holiday Tab")
-                                    .font(.body.weight(.semibold))
-                                    .foregroundStyle(Color.sproutText)
-                                Text(showsHoliday ? "Shown beside Personal and Grocery" : "Hidden \u{2014} nothing is deleted")
-                                    .font(.footnote)
-                                    .foregroundStyle(Color.sproutTextMuted)
-                            }
+                            Text("Holiday Tab")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(Color.sproutText)
                         }
                     }
                     .tint(Color.sproutBerryDark)
                 } header: {
                     Text("Tabs")
-                } footer: {
-                    Text("Hiding the Holiday tab keeps every gift, person and past season. They stay in your backups and come back when you turn it on.")
                 }
 
                 Section {
@@ -52,7 +45,7 @@ struct SettingsSheet: View {
                         SettingsRow(
                             symbol: "square.grid.2x2",
                             title: "Manage Categories",
-                            subtitle: "Names and icons for personal spending",
+                            subtitle: nil,
                             tint: .sageDark
                         )
                     }
@@ -65,7 +58,7 @@ struct SettingsSheet: View {
                             symbol: "repeat",
                             title: "Recurring Transactions",
                             subtitle: recurringCount == 0
-                                ? "No automatic expenses or payments"
+                                ? nil
                                 : "\(recurringCount) automatic item\(recurringCount == 1 ? "" : "s")",
                             tint: .sproutBlue
                         )
@@ -83,7 +76,7 @@ struct SettingsSheet: View {
                             symbol: "clock.arrow.circlepath",
                             title: "Recent Months",
                             subtitle: store.archivedMonths.isEmpty
-                                ? "Closed months appear after a reset"
+                                ? nil
                                 : "\(store.archivedMonths.count) closed month\(store.archivedMonths.count == 1 ? "" : "s") available",
                             tint: .sproutBlue
                         )
@@ -97,7 +90,7 @@ struct SettingsSheet: View {
                             symbol: "gift",
                             title: "Past Holiday Seasons",
                             subtitle: store.holidaySeasonHistory.isEmpty
-                                ? "Closed seasons appear after you start a new one"
+                                ? nil
                                 : "\(store.holidaySeasonHistory.count) closed season\(store.holidaySeasonHistory.count == 1 ? "" : "s") available",
                             tint: .sproutBerry
                         )
@@ -114,7 +107,7 @@ struct SettingsSheet: View {
                         SettingsRow(
                             symbol: "square.and.arrow.up",
                             title: "Export Backup",
-                            subtitle: "Save a portable copy of your data",
+                            subtitle: nil,
                             tint: .sproutAmber
                         )
                     }
@@ -126,15 +119,13 @@ struct SettingsSheet: View {
                         SettingsRow(
                             symbol: "square.and.arrow.down",
                             title: "Import Backup",
-                            subtitle: "Restore a previous Sprout backup",
+                            subtitle: nil,
                             tint: .sproutAmber
                         )
                     }
                     .buttonStyle(.plain)
                 } header: {
                     Text("Backup")
-                } footer: {
-                    Text("Backups include budgets, transactions, recurring entries, categories, recent month history, and your holiday seasons. Importing replaces everything currently in Sprout.")
                 }
             }
             .formStyle(.grouped)
@@ -372,11 +363,7 @@ private struct RecurringTransactionsSheet: View {
         NavigationStack {
             Group {
                 if recurringCount == 0 {
-                    ContentUnavailableView(
-                        "No recurring transactions",
-                        systemImage: "repeat",
-                        description: Text("Mark an expense or payment as recurring when you add it, and it will appear here.")
-                    )
+                    ContentUnavailableView("No recurring transactions", systemImage: "repeat")
                 } else {
                     List {
                         ForEach(BudgetTab.allCases) { tab in
@@ -465,7 +452,7 @@ private struct RecurringTransactionsSheet: View {
 private struct SettingsRow: View {
     let symbol: String
     let title: String
-    let subtitle: String
+    let subtitle: String?
     let tint: Color
 
     var body: some View {
@@ -481,10 +468,12 @@ private struct SettingsRow: View {
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Color.sproutText)
 
-                Text(subtitle)
-                    .font(.footnote)
-                    .foregroundStyle(Color.sproutTextMuted)
-                    .multilineTextAlignment(.leading)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.footnote)
+                        .foregroundStyle(Color.sproutTextMuted)
+                        .multilineTextAlignment(.leading)
+                }
             }
 
             Spacer(minLength: 8)
@@ -521,22 +510,11 @@ private struct RecentMonthsSheet: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 if store.archivedMonths.isEmpty {
-                    ContentUnavailableView(
-                        "No archived months yet",
-                        systemImage: "clock.arrow.circlepath",
-                        description: Text("When you choose Reset Fresh or Carry Over at month rollover, Sprout will keep the closed month here for reference.")
-                    )
+                    ContentUnavailableView("No archived months yet", systemImage: "clock.arrow.circlepath")
                     .padding(.top, 60)
                     .padding(.horizontal, 20)
                 } else {
                     VStack(alignment: .leading, spacing: 14) {
-                        // Not "the last twelve": trimming now keeps months that
-                        // hold data over empty placeholder rows, so the set is not
-                        // strictly the most recent twelve.
-                        Text("These snapshots are read-only and limited to twelve closed months.")
-                            .font(.subheadline)
-                            .foregroundStyle(Color.sproutTextSecondary)
-
                         ForEach(store.archivedMonths) { month in
                             Button {
                                 selectedMonth = month
@@ -647,9 +625,6 @@ private struct ArchivedMonthDetailView: View {
                             .font(.system(.title2, design: .serif, weight: .semibold))
                             .foregroundStyle(Color.sproutText)
 
-                        Text("Read-only snapshot of the month you closed out.")
-                            .font(.subheadline)
-                            .foregroundStyle(Color.sproutTextSecondary)
                     }
 
                     Picker("Budget", selection: $selectedTab) {
@@ -669,7 +644,7 @@ private struct ArchivedMonthDetailView: View {
                             .textCase(.uppercase)
 
                         if month.transactions(for: selectedTab).isEmpty {
-                            Text("No \(selectedTab.shortTitle.lowercased()) transactions were saved for this month.")
+                            Text("No \(selectedTab.shortTitle.lowercased()) transactions")
                                 .font(.body)
                                 .foregroundStyle(Color.sproutTextMuted)
                                 .frame(maxWidth: .infinity, alignment: .center)
